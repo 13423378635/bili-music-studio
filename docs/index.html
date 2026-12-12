@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="BiliMusic Studio 云端版 · 固定域名、自动识别电脑/手机、关机也能听">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>BiliMusic Studio · 云端版</title>
+<style>
+  :root{--bg:#0b1020;--card:#151d36;--line:#283356;--txt:#eef2ff;--sub:#95a3c9;--acc:#5b8cff;--acc2:#a06bff}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(1100px 600px at 15% -10%,#24336a55,transparent 60%),radial-gradient(900px 600px at 100% 100%,#6b3aa055,transparent 60%),var(--bg);color:var(--txt);font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;display:grid;place-items:center;padding:24px}
+  .box{width:min(460px,100%);background:linear-gradient(160deg,#18224a,#121a33);border:1px solid var(--line);border-radius:24px;padding:30px 26px;box-shadow:0 30px 80px #0008;text-align:center}
+  .logo{width:64px;height:64px;margin:0 auto 14px;border-radius:20px;display:grid;place-items:center;font-size:32px;background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 12px 30px #5b8cff55}
+  h1{margin:0 0 6px;font-size:22px;letter-spacing:.5px}
+  .sub{color:var(--sub);font-size:13px;margin:0 0 22px}
+  .radar{height:88px;position:relative;margin:0 auto 20px;display:grid;place-items:center}
+  .ring{position:absolute;width:70px;height:70px;border:2px solid var(--acc);border-radius:50%;opacity:0;animation:pulse 1.8s ease-out infinite}
+  .ring:nth-child(2){animation-delay:.6s}.ring:nth-child(3){animation-delay:1.2s}
+  @keyframes pulse{0%{transform:scale(.5);opacity:.9}100%{transform:scale(2);opacity:0}}
+  .dev{font-size:30px;filter:drop-shadow(0 4px 12px #5b8cff88)}
+  .detect{font-size:15px;font-weight:600;margin-bottom:4px}
+  .hint{font-size:12px;color:var(--sub);min-height:20px}
+  .bar{height:4px;border-radius:9px;background:#28335a;overflow:hidden;margin:18px 0 22px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:9px;animation:fill 1.3s ease forwards}
+  @keyframes fill{to{width:100%}}
+  .btns{display:flex;gap:10px}
+  button{flex:1;padding:12px 8px;border-radius:14px;border:1px solid var(--line);background:#1c2748;color:var(--txt);font-size:14px;font-weight:600;cursor:pointer;transition:.18s}
+  button:hover{border-color:var(--acc);transform:translateY(-2px)}
+  button.main{background:linear-gradient(135deg,var(--acc),#7a6bff);border-color:transparent}
+  .foot{margin-top:18px;font-size:11px;color:#6f7ea8;line-height:1.8}
+  a{color:#9db6ff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="logo">♫</div>
+  <h1>BiliMusic Studio</h1>
+  <p class="sub">云端版 · 固定域名 · 电脑关机也能用</p>
+  <div class="radar"><span class="ring"></span><span class="ring"></span><span class="ring"></span><span class="dev" id="dev">📱</span></div>
+  <div class="detect" id="detect">正在识别设备…</div>
+  <div class="hint" id="hint">将自动打开最适合你的界面</div>
+  <div class="bar"><i></i></div>
+  <div class="btns">
+    <button id="toM">📱 手机界面</button>
+    <button id="toD" class="main">🖥 电脑界面</button>
+  </div>
+  <div class="foot">记不住网址？把这个页面「添加到主屏幕」，以后点图标即开。<br>
+  <a href="https://github.com/13423378635/bili-music-studio" target="_blank" rel="noopener">项目仓库</a> · 内容仅作个人存档使用</div>
+</div>
+<script>
+(function(){
+  var BASE = location.pathname.replace(/index\.html?$/,'');        // /bili-music-studio/
+  var q = new URLSearchParams(location.search);
+  var forced = q.get('v') || localStorage.getItem('bili_view') || '';
+  function isMobile(){
+    var ua = navigator.userAgent || '';
+    var uaHit = /iphone|ipad|ipod|android|windows phone|mobile|miui|harmonyos|huaweibrowser|oppo|vivo/i.test(ua);
+    var touch = (navigator.maxTouchPoints || 0) > 1 && /Macintosh/.test(ua) === false;
+    var small = Math.min(screen.width, screen.height) < 820 || window.innerWidth < 760;
+    return uaHit || (touch && small) || (small && matchMedia('(pointer:coarse)').matches);
+  }
+  var view = (forced === 'm' || forced === 'd') ? forced : (isMobile() ? 'm' : 'd');
+  document.getElementById('dev').textContent = view === 'm' ? '📱' : '🖥';
+  document.getElementById('detect').textContent = view === 'm' ? '识别为手机 / 平板' : '识别为电脑';
+  document.getElementById('hint').textContent = view === 'm' ? '正在打开手机版大按钮界面…' : '正在打开电脑版宽屏界面…';
+  function go(v){ localStorage.setItem('bili_view', v); location.replace(BASE + 'app.html?v=' + v); }
+  document.getElementById('toM').onclick = function(){ go('m'); };
+  document.getElementById('toD').onclick = function(){ go('d'); };
+  setTimeout(function(){ go(view); }, 1300);
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register(BASE + 'sw.js').catch(function(){}); }
+})();
+</script>
+</body>
+</html>
