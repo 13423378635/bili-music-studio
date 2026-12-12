@@ -1,0 +1,15 @@
+{
+  "name": "BiliMusic Studio 云端版",
+  "short_name": "BiliMusic",
+  "description": "B站音乐云端曲库：手机/电脑自动适配，播放、歌词、云端下载",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
