@@ -68,11 +68,15 @@
     var mp3 = S.lib.filter(function (x) { return x.kind === 'mp3'; }).length;
     var mp4 = S.lib.filter(function (x) { return x.kind === 'mp4'; }).length;
     var lyr = S.lib.filter(function (x) { return x.lyrics; }).length;
-    $('#stat').innerHTML =
-      '<span>曲库文件</span><span>' + (d && d.updated ? esc(String(d.updated).slice(0, 16).replace('T', ' ')) : '刚刚') + '</span>' +
-      '<span>MP3 / MP4</span><span>' + mp3 + ' / ' + mp4 + '</span>' +
-      '<span>含同步歌词</span><span>' + lyr + ' 首</span>' +
-      '<span>托管位置</span><span>GitHub Pages（永不关机）</span>';
+    var rows = [
+      ['曲库更新', (d && d.updated ? esc(String(d.updated).slice(0, 16).replace('T', ' ')) + ' UTC' : '刚刚')],
+      ['MP3 / MP4', mp3 + ' / ' + mp4],
+      ['含同步歌词', lyr + ' 首'],
+      ['托管位置', 'GitHub Pages（永不关机）']
+    ];
+    $('#stat').innerHTML = rows.map(function (r) {
+      return '<div class="stat"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>';
+    }).join('');
   }
   function libFiltered() {
     var k = ($('#libq').value || '').toLowerCase().trim();
@@ -85,7 +89,7 @@
     var list = libFiltered();
     $('#libEmpty').hidden = list.length > 0;
     $('#liblist').innerHTML = list.map(function (x, i) {
-      var cover = x.cover ? '<img src="' + esc(relative(x.cover)) + '" onerror="this.style.display=\'none\'">' : '';
+      var cover = x.cover ? '<img src="' + esc(relative(x.cover)) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'">' : '';
       return '<div class="track" data-i="' + S.lib.indexOf(x) + '">' +
         '<div class="ic">' + cover + '<span style="' + (x.cover ? 'display:none' : '') + '">' + (x.kind === 'mp4' ? '▣' : '♫') + '</span></div>' +
         '<div class="tx"><b>' + esc(x.title || x.song || x.name) + '</b><small>' + esc(x.author || x.singer || 'B 站') +
@@ -123,7 +127,7 @@
     if (analyser) analyser.getByteFrequencyData(data);
     var mid = 300, base = 108;
     for (var i = 0; i < n; i++) {
-      var v = data ? (data[i] || 0) / 255 : (au.paused ? .06 : .12 + Math.random() * .1);
+      var v = data ? (data[i] || 0) / 255 : (au.paused ? .12 : .18 + Math.random() * .12);
       var h = 8 + v * 150, ang = (i / n) * Math.PI * 2;
       var x1 = mid + Math.cos(ang) * base, y1 = mid + Math.sin(ang) * base;
       var x2 = mid + Math.cos(ang) * (base + h), y2 = mid + Math.sin(ang) * (base + h);
@@ -139,7 +143,7 @@
     var url = relative(it.url);
     $('#nTitle').textContent = it.title || it.song || it.name;
     $('#nSub').textContent = (it.author || it.singer || 'B 站') + ' · ' + (it.kind === 'mp4' ? '视频' : '音频') + ' · 云端曲库';
-    var c = $('#cover'); if (it.cover) { c.src = relative(it.cover); c.style.display = ''; $('#coverFb').style.display = 'none'; }
+    var c = $('#cover'); if (it.cover) { c.src = relative(it.cover); c.style.display = 'block'; $('#coverFb').style.display = 'none'; }
     else { c.removeAttribute('src'); c.style.display = 'none'; $('#coverFb').style.display = ''; }
     $('#stageTag').textContent = it.kind === 'mp4' ? '视频' : '音频可视化';
     vi.hidden = !(it.kind === 'mp4'); cv.style.opacity = it.kind === 'mp4' ? '.15' : '.75';
