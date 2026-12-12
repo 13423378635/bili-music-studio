@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BiliMusic Studio · B站音乐下载与播放</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="bg-glow a"></div><div class="bg-glow b"></div>
+
+<header class="topbar">
+  <div class="brand"><div class="logo">♫</div>
+    <div><h1>BiliMusic <span>Studio</span></h1><p>搜索 · 下载 · 播放 · 歌词</p></div></div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="discover">发现音乐</button>
+    <button class="tab" data-tab="player">我的音乐</button>
+    <button class="tab" data-tab="tasks">下载任务 <span id="taskBadge" class="badge" hidden>0</span></button>
+    <button class="tab" data-tab="settings">设置 / 说明</button>
+  </nav>
+  <div class="status"><span id="engineDot" class="dot"></span><span id="engineText">检测中</span></div>
+</header>
+
+<main>
+<!-- ==================== 发现音乐 ==================== -->
+<section id="tab-discover" class="page active">
+  <div class="hero">
+    <h2>把 B 站的好音乐，收进自己的曲库</h2>
+    <p>粘贴 B 站链接 / BV 号 / 分享文本，或直接搜关键词 · 支持单曲、多 P、合集、UP 主</p>
+    <div class="searchbar">
+      <span class="s-icon">🔍</span>
+      <input id="searchInput" type="text" autocomplete="off"
+             placeholder="试试：周杰伦 无损音质　或　https://www.bilibili.com/video/BV...">
+      <button id="searchBtn" class="btn primary">搜索 / 解析</button>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="toolbar">
+    <label class="check"><input type="checkbox" id="selectAll"><span></span> 全选</label>
+    <span class="sep"></span>
+    <span id="resultInfo" class="muted">输入关键词开始，或粘贴链接</span>
+    <div class="grow"></div>
+    <div class="btn-group">
+      <button class="btn" data-bulk="mp3">↓ 批量 MP3</button>
+      <button class="btn" data-bulk="mp4">↓ 批量 MP4</button>
+      <button class="btn ghost" data-bulk="visual" title="音频 + 封面 + 动态波形，生成带画面的 MP4">✦ 音频配画面</button>
+    </div>
+  </div>
+  <div id="results" class="grid"></div>
+  <div id="emptyHint" class="empty">💡 搜索结果会显示在这里；勾选后批量下载，或单条直接点按钮</div>
+</section>
+
+<!-- ==================== 我的音乐 / 播放器 ==================== -->
+<section id="tab-player" class="page">
+  <div class="player-layout">
+    <aside class="playlist-panel">
+      <div class="panel-head"><h3>我的曲库</h3>
+        <div class="seg" id="kindFilter"><button class="on" data-k="all">全部</button><button data-k="mp3">MP3</button><button data-k="mp4">MP4</button></div>
+      </div>
+      <input id="libSearch" class="mini-input" placeholder="筛选曲库…">
+      <div id="playlist" class="playlist"></div>
+      <div class="panel-foot"><button class="btn tiny" id="openDirBtn">📂 打开文件目录</button><button class="btn tiny" id="refreshLib">↻ 刷新</button></div>
+    </aside>
+
+    <div class="player-main">
+      <div class="stage" id="stage">
+        <canvas id="viz" width="900" height="420"></canvas>
+        <div class="cover-wrap"><img id="cover" src="" alt="封面"><div class="cover-fallback" id="coverFallback">♫</div></div>
+        <video id="videoEl" playsinline hidden></video>
+        <div class="stage-tag" id="stageTag">音频可视化</div>
+      </div>
+
+      <div class="now">
+        <div class="now-info"><h2 id="nowTitle">还没有播放任何内容</h2><p id="nowSub">从左侧曲库点一首，或先去「发现音乐」下载</p></div>
+        <div class="now-actions">
+          <button class="btn tiny" id="visualBtn" title="把这首 MP3 合成带封面与波形的 MP4">✦ 生成画面</button>
+          <button class="btn tiny" id="toggleVideoBtn" hidden>▣ 看视频</button>
+          <button class="btn tiny" id="lyricsBtn">♪ 找歌词</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="progress"><span id="curTime">0:00</span>
+          <input type="range" id="seek" min="0" max="1000" value="0"><span id="totTime">0:00</span></div>
+        <div class="ctrl-row">
+          <button class="icon-btn" id="shuffleBtn" title="随机">🔀</button>
+          <button class="icon-btn big" id="prevBtn">⏮</button>
+          <button class="icon-btn play" id="playBtn">▶</button>
+          <button class="icon-btn big" id="nextBtn">⏭</button>
+          <button class="icon-btn" id="loopBtn" title="循环">🔁</button>
+          <div class="grow"></div>
+          <span class="vol-icon">🔊</span><input type="range" id="volume" min="0" max="100" value="80">
+        </div>
+      </div>
+    </div>
+
+    <aside class="lyrics-panel">
+      <div class="panel-head"><h3>歌词</h3><span id="lyricsSource" class="muted small"></span></div>
+      <div id="lyrics" class="lyrics"><div class="lyrics-empty">♪<br><span>播放歌曲后这里会显示同步歌词</span></div></div>
+    </aside>
+  </div>
+  <audio id="audioEl" crossorigin="anonymous"></audio>
+</section>
+
+<!-- ==================== 下载任务 ==================== -->
+<section id="tab-tasks" class="page">
+  <div class="section-head"><h2>下载任务</h2><span class="muted">进度自动刷新，下载完自动进入曲库</span>
+    <div class="grow"></div><button class="btn tiny" id="clearDone">清除已完成</button></div>
+  <div id="taskList" class="tasks"></div>
+</section>
+
+<!-- ==================== 设置 ==================== -->
+<section id="tab-settings" class="page">
+  <div class="settings-grid">
+    <div class="card">
+      <h3>⚙ 下载设置</h3>
+      <label class="field"><span>视频清晰度</span><select id="cfgQuality"><option value="1080">1080P（推荐，H.264）</option><option value="720">720P</option><option value="480">480P（小体积）</option><option value="best">最高可用</option></select></label>
+      <label class="field"><span>MP3 码率</span><select id="cfgBitrate"><option value="128">128 kbps</option><option value="192">192 kbps（推荐）</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+      <label class="switch"><input type="checkbox" id="cfgLyrics"><span></span> 自动查找同步歌词</label>
+      <label class="switch"><input type="checkbox" id="cfgVisual"><span></span> 下 MP3 时自动生成带画面的 MP4</label>
+      <label class="field"><span>文件保存目录</span><input id="cfgDir" type="text"></label>
+      <div class="row"><button class="btn primary" id="saveCfg">保存设置</button><button class="btn" id="openRoot">打开目录</button></div>
+    </div>
+    <div class="card">
+      <h3>📱 手机上也能点</h3>
+      <div class="lan-box"><img id="qrImg" src="/api/qrcode.svg" alt="手机访问二维码">
+        <div><b>同一 WiFi，手机扫码直接打开手机版</b>
+          <p id="lanAddr">获取地址中…</p>
+          <button class="btn tiny" id="copyLan">复制地址</button>
+          <span class="muted small">用「网页版.bat」启动时手机才可访问</span></div></div>
+      <h3>🩺 环境自检</h3>
+      <div id="doctorBox" class="doctor">检测中…</div>
+      <h3 style="margin-top:22px">📖 怎么用</h3>
+      <ol class="howto">
+        <li><b>电脑版</b>：双击 <code>启动.bat</code> 选 1，会弹出独立窗口，不用记网址。</li>
+        <li><b>网页版</b>：选 2 启动后，本机打开提示的地址；同一 WiFi 的手机/平板也能用浏览器访问局域网地址。</li>
+        <li><b>找歌</b>：粘贴 B 站链接 / BV 号 / App 分享文本，或直接搜关键词；合集、多 P 会自动列出来。</li>
+        <li><b>下载</b>：单条点 <b>MP3 / MP4</b>，或勾选后批量下载。「音频配画面」会把音频 + 封面 + 动态波形合成 MP4。</li>
+        <li><b>听歌</b>：切到「我的音乐」，点曲库播放；播放器自带频谱画面、封面和同步歌词，右侧歌词会跟着高亮滚动。有同名 MP4 时点「看视频」切换画面。</li>
+        <li>歌词优先级：同名 <code>.lrc</code> → B 站 CC 字幕 → 免费在线歌词库；也可把 <code>.lrc</code> 放到 mp3 旁边手动补齐。</li>
+      </ol>
+      <div class="notice">仅用于本人拥有版权或获授权内容的个人本地存档与收听，请勿搬运、二次分发或商用。转码不会提升源音轨音质。</div>
+      <div class="row" style="margin-top:18px"><button class="btn danger" id="shutdownBtn">退出程序</button></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<div id="toast" class="toast"></div>
+<div id="loading" class="loading" hidden><div class="spinner"></div><span id="loadingText">处理中…</span></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
