@@ -18,7 +18,10 @@ import os
 import re
 import shutil
 import sys
+import subprocess
 import traceback
+import urllib.request
+from urllib.request import Request, urlopen
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -120,6 +123,98 @@ def sidecars(item: dict, media: str):
     return (cover if os.path.isfile(cover) else ""), (lrc if os.path.isfile(lrc) else "")
 
 
+# ---------------------------------------------------------------- B 站官方流直连
+# 云端 runner 在境外，yt-dlp 抓视频网页会被 B 站 412 风控；但 api.bilibili.com
+# 的 view / playurl 接口可用，所以走官方 playurl 拿 DASH 流再交给 ffmpeg 转码。
+def stream_urls(item: dict) -> dict:
+    bvid = item.get("bvid", "")
+    cid = item.get("cid") or 0
+    if not cid and bvid:
+        try:
+            cid = (core.video_meta(bvid).get("data") or {}).get("cid", 0)
+        except Exception as e:
+            log("  view 接口失败:", e)
+    if not bvid or not cid:
+        return {}
+    url = ("https://api.bilibili.com/x/player/playurl?bvid=%s&cid=%s"
+           "&qn=16&fnval=16&fnver=0&fourk=0" % (bvid, cid))
+    try:
+        d = core.api_json(url, timeout=30)
+    except Exception as e:
+        log("  playurl 失败:", e)
+        return {}
+    if d.get("code") != 0:
+        log("  playurl 返回:", d.get("code"), d.get("message"))
+        return {}
+    dash = (d.get("data") or {}).get("dash") or {}
+    audios = dash.get("audio") or []
+    videos = [v for v in (dash.get("video") or [])
+              if str(v.get("codecs", "")).startswith("avc") and v.get("width", 9999) <= 854]
+    a = max(audios, key=lambda x: x.get("bandwidth", 0)) if audios else None
+    v = max(videos, key=lambda x: (x.get("width", 0), x.get("bandwidth", 0))) if videos else None
+    def urls(x):
+        return [u for u in ([x.get("baseUrl") or x.get("base_url")] +
+                            (x.get("backupUrl") or x.get("backup_url") or [])) if u] if x else []
+    return {"audio": urls(a), "video": urls(v), "cid": cid}
+
+
+def fetch_stream(urls: list, dst: str) -> str:
+    h = dict(core.BILI_HEADERS)
+    ck = core.ensure_visitor_cookie()
+    if ck:
+        h["Cookie"] = ck
+    h["Origin"] = "https://www.bilibili.com"
+    for u in urls:
+        try:
+            with urlopen(Request(u, headers=h), timeout=90) as r, open(dst, "wb") as f:
+                while True:
+                    chunk = r.read(262144)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+            if os.path.isfile(dst) and os.path.getsize(dst) > 10240:
+                return dst
+        except Exception as e:
+            log("  流下载失败，换备用线路:", str(e)[:100])
+    raise RuntimeError("所有 CDN 线路均不可用")
+
+
+def direct_download(item: dict, kind: str, streams: dict) -> str:
+    ff = core.ffmpeg_exe()
+    name = core.safe_name(item.get("title", "song"))
+    ext = ".mp3" if kind == "mp3" else ".mp4"
+    dst = os.path.join(core.sub_dir(kind), name + ext)
+    if os.path.isfile(dst) and os.path.getsize(dst) > 10240:
+        return dst
+    work = core.sub_dir("tmp")
+    a = os.path.join(work, "c_%s_a.m4s" % name[:12])
+    v = os.path.join(work, "c_%s_v.m4s" % name[:12])
+    if kind == "mp3":
+        fetch_stream(streams["audio"], a)
+        cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", a, "-vn",
+               "-id3v2_version", "3", "-c:a", "libmp3lame", "-b:a", "192k",
+               "-metadata", "title=" + item.get("title", ""),
+               "-metadata", "artist=" + item.get("author", ""),
+               "-metadata", "album=BiliMusic", dst]
+    else:
+        if not streams.get("video"):
+            raise RuntimeError("没有可用的视频流")
+        fetch_stream(streams["video"], v)
+        fetch_stream(streams["audio"], a)
+        cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", v, "-i", a,
+               "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", dst]
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="ignore", timeout=900)
+    if r.returncode != 0 or not os.path.isfile(dst):
+        raise RuntimeError("ffmpeg 失败: " + (r.stderr or "")[-200:])
+    for p in (a, v):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    core._finalize_sidecars(item, dst)
+    return dst
+
+
 def hook(d):
     if d.get("status") == "finished":
         log("  下载完成", os.path.basename(str(d.get("filename", ""))))
@@ -157,15 +252,26 @@ def run(task: dict) -> int:
     for it in items:
         stem = next_stem()
         log("处理:", (it.get("title") or "")[:60])
+        streams = stream_urls(it)
+        if streams.get("audio"):
+            log("  官方流就绪：音频 %d 条线路 / 视频 %d 条线路" %
+                (len(streams.get("audio", [])), len(streams.get("video", []))))
+        def grab(kind):
+            if streams.get("audio"):
+                try:
+                    return direct_download(it, kind, streams)
+                except Exception as e:
+                    log("  官方流直连失败，回退 yt-dlp:", str(e)[:160])
+            return core.download_mp3(it, hook) if kind == "mp3" else core.download_mp4(it, hook)
         mp3 = mp4 = ""
         try:
             if "mp3" in kinds:
-                mp3 = core.download_mp3(it, hook)
+                mp3 = grab("mp3")
         except Exception as e:
             log("  MP3 失败:", e)
         try:
             if "mp4" in kinds:
-                mp4 = core.download_mp4(it, hook)
+                mp4 = grab("mp4")
         except Exception as e:
             log("  MP4 失败:", e)
         visual = ""
