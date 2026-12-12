@@ -15,8 +15,8 @@
 - 在「发现」输入歌名 / BV 号 / B 站链接提交下载任务，由 **GitHub Actions（`.github/workflows/cloud.yml`）** 在云端解析、下载、转码并回写 `docs/cloud/`，约 1–3 分钟后曲库自动刷新。
   - 提交方式一：打开 GitHub 确认页点一下「Submit new issue」（无需任何配置）。
   - 提交方式二：在「设置」里填入自己的 GitHub 令牌（仅存本机浏览器），即可在本页一键触发。
-- 云端下载的清晰度默认 480P / 192k，单次最多 3 条，避免跑满免费额度。
-- 本机已有的曲库可用 `python scripts/sync_cloud_library.py` 同步上云（自动改成 ASCII 安全文件名并生成 `docs/cloud/library.json`）。
+- 云端下载的清晰度默认 480P / 192k，单次最多 3 条，避免跑满免费额度。境外 runner 抓 B 站网页会被 412 拦截，因此 `scripts/cloud_download.py` 走官方 `playurl` 接口取 DASH 流 + 多 CDN 镜像/Range 重试，实测可完成 MP3 / MP4 下载并自动发布。
+- 本机已有的曲库可用 `python scripts/sync_cloud_library.py` 同步上云，或直接双击 **`推送到GitHub.bat`** 一键完成「源码 + 本机曲库 + 媒体」同步（自动改成 ASCII 安全文件名并生成 `docs/cloud/library.json`）。
 
 ## 快速开始
 
