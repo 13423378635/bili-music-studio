@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>BiliMusic · 手机版</title>
+<link rel="stylesheet" href="/static/mobile.css">
+</head>
+<body>
+<div class="phone">
+  <header class="hd">
+    <div class="hd-l"><span class="logo">♫</span><div><b>BiliMusic</b><small id="hdSub">手机版</small></div></div>
+    <div class="hd-r"><span id="dot" class="dot"></span><button class="gear" id="gearBtn" aria-label="设置">⚙</button></div>
+  </header>
+
+  <main class="scroll" id="scroll">
+    <!-- ============ 发现 ============ -->
+    <section id="p-find" class="mpage on">
+      <div class="searchwrap">
+        <input id="q" type="search" enterkeyhint="search" placeholder="搜歌名 / 歌手，或粘贴 B 站链接、BV 号">
+        <button id="goBtn" class="big-btn">搜索</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="bulkbar">
+        <label class="pickall"><input type="checkbox" id="allChk"><span></span>全选</label>
+        <span id="rinfo" class="hint">输入关键词开始</span>
+        <button class="pill" data-bulk="mp3">批量 MP3</button>
+        <button class="pill" data-bulk="mp4">MP4</button>
+      </div>
+      <div id="results" class="cards"></div>
+      <div id="findEmpty" class="mempty">🔎<span>搜关键词，或粘贴 B 站链接 / 分享文本<br>合集、多 P 会自动列出来</span></div>
+    </section>
+
+    <!-- ============ 曲库 ============ -->
+    <section id="p-lib" class="mpage">
+      <input id="libq" class="wide-input" placeholder="筛选已下载的歌曲…">
+      <div class="seg" id="libseg"><button class="on" data-k="all">全部</button><button data-k="mp3">MP3</button><button data-k="mp4">MP4</button></div>
+      <div id="liblist" class="liblist"></div>
+      <button class="wide-btn" id="openDir">📂 打开电脑上的音乐文件夹</button>
+    </section>
+
+    <!-- ============ 播放 ============ -->
+    <section id="p-play" class="mpage">
+      <div class="stage">
+        <canvas id="viz" width="600" height="600"></canvas>
+        <div class="cover" id="coverBox"><img id="cover" src="" alt="封面"><span id="coverFb">♫</span></div>
+        <video id="vi" playsinline webkit-playsinline hidden></video>
+        <span class="stage-tag" id="stageTag">音频可视化</span>
+      </div>
+      <div class="now"><h2 id="nTitle">还没有播放</h2><p id="nSub">去「曲库」点一首，或先到「发现」下载</p></div>
+      <div class="seekrow"><span id="tCur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0"><span id="tTot">0:00</span></div>
+      <div class="ctrl">
+        <button class="rnd" id="shuffle">🔀</button>
+        <button class="skip" id="prev">⏮</button>
+        <button class="playbig" id="play">▶</button>
+        <button class="skip" id="next">⏭</button>
+        <button class="rnd" id="loop">🔁</button>
+      </div>
+      <div class="quick">
+        <button id="toggleVideo" hidden>▣ 看视频</button>
+        <button id="makeVisual">✦ 生成画面</button>
+        <button id="findLyrics">♪ 找歌词</button>
+      </div>
+      <div class="lrc-head"><b>歌词</b><span id="lrcSrc"></span></div>
+      <div id="lrc" class="lrc"><div class="lrc-empty">播放后这里显示同步歌词</div></div>
+    </section>
+
+    <!-- ============ 任务 ============ -->
+    <section id="p-task" class="mpage">
+      <div class="task-head"><b>下载任务</b><button class="pill" id="clearDone">清除已完成</button></div>
+      <div id="tasks" class="tasks"></div>
+    </section>
+  </main>
+
+  <nav class="bottom">
+    <button class="nav on" data-p="find"><i>🔍</i><span>发现</span></button>
+    <button class="nav" data-p="lib"><i>🎵</i><span>曲库</span></button>
+    <button class="nav" data-p="play"><i>▶</i><span>播放</span></button>
+    <button class="nav" data-p="task"><i>↓</i><span>任务</span><em id="tBadge" hidden>0</em></button>
+  </nav>
+</div>
+
+<!-- 设置抽屉 -->
+<div class="mask" id="mask" hidden></div>
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-h"><b>设置 / 手机访问</b><button id="closeSheet">✕</button></div>
+  <div class="lan-card"><img id="qr" src="/api/qrcode.svg" alt="扫码在手机打开">
+    <div><b>手机扫一扫就能用</b><p id="lanUrl">获取地址中…</p>
+      <button class="pill" id="copyUrl">复制地址</button></div></div>
+  <label class="sfield"><span>视频清晰度</span><select id="cfgQ"><option value="1080">1080P</option><option value="720">720P</option><option value="480">480P</option><option value="best">最高</option></select></label>
+  <label class="sfield"><span>MP3 码率</span><select id="cfgB"><option value="128">128k</option><option value="192">192k</option><option value="256">256k</option><option value="320">320k</option></select></label>
+  <label class="sline"><input type="checkbox" id="cfgL"><span></span>自动找歌词</label>
+  <label class="sline"><input type="checkbox" id="cfgV"><span></span>下 MP3 自动生成带画面的视频</label>
+  <div class="doctor" id="doctor">检测中…</div>
+  <p class="tip">仅用于本人有版权或获授权内容的个人存档，请勿搬运或商用。</p>
+  <button class="wide-btn" id="saveCfg">保存设置</button>
+</div>
+
+<audio id="au"></audio>
+<div id="toast" class="toast"></div>
+<div id="loading" class="loading" hidden><div class="spin"></div><span id="loadTxt">处理中…</span></div>
+<script src="/static/mobile.js"></script>
+</body>
+</html>
