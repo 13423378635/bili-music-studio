@@ -42,7 +42,7 @@ FILES = [
     # 固定域名（GitHub Pages /docs）：设备自动分流 + 云端曲库
     "docs/index.html", "docs/app.html", "docs/app.css", "docs/app.js",
     "docs/manifest.webmanifest", "docs/sw.js", "docs/icon.svg",
-    "docs/cloud/library.json",
+    # docs/cloud/library.json 由 Actions / sync_cloud_library.py 维护，这里不覆盖
     ".github/workflows/build-exe.yml",
     ".github/workflows/keep-alive.yml",
     ".github/workflows/cloud.yml",
