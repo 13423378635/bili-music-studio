@@ -163,8 +163,23 @@ def fetch_stream(urls: list, dst: str) -> str:
     ck = core.ensure_visitor_cookie()
     if ck:
         h["Cookie"] = ck
-    h["Origin"] = "https://www.bilibili.com"
+    h["Range"] = "bytes=0-"          # B 站 CDN 对不带 Range 的请求常直接拒绝
+    # 同一条流在不同镜像上的签名通用，境外某些镜像被风控时换一个可能就通
+    mirrors = ("upos-sz-mirrorcos", "upos-sz-mirrorzos", "upos-sz-mirrorbd",
+               "upos-sz-mirrorhw", "upos-sz-mirrorali", "upos-sz-mirrorcoso1")
+    cand = []
     for u in urls:
+        cand.append(u)
+        for m in mirrors:
+            for old in mirrors:
+                if old in u and old != m:
+                    cand.append(u.replace(old, m, 1))
+                    break
+    seen = set()
+    for u in cand:
+        if u in seen:
+            continue
+        seen.add(u)
         try:
             with urlopen(Request(u, headers=h), timeout=90) as r, open(dst, "wb") as f:
                 while True:
@@ -175,8 +190,8 @@ def fetch_stream(urls: list, dst: str) -> str:
             if os.path.isfile(dst) and os.path.getsize(dst) > 10240:
                 return dst
         except Exception as e:
-            log("  流下载失败，换备用线路:", str(e)[:100])
-    raise RuntimeError("所有 CDN 线路均不可用")
+            log("  流线路不可用:", str(e)[:80])
+    raise RuntimeError("所有 CDN 线路均不可用（境外 IP 被 B 站风控）")
 
 
 def direct_download(item: dict, kind: str, streams: dict) -> str:
