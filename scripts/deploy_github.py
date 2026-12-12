@@ -39,9 +39,15 @@ FILES = [
     "安装保活.bat", "推送到GitHub.bat",
     "web/index.html", "web/style.css", "web/app.js",
     "web/mobile.html", "web/mobile.css", "web/mobile.js",
+    # 固定域名（GitHub Pages /docs）：设备自动分流 + 云端曲库
+    "docs/index.html", "docs/app.html", "docs/app.css", "docs/app.js",
+    "docs/manifest.webmanifest", "docs/sw.js", "docs/icon.svg",
+    "docs/cloud/library.json",
     ".github/workflows/build-exe.yml",
     ".github/workflows/keep-alive.yml",
+    ".github/workflows/cloud.yml",
     "scripts/keepalive.ps1", "scripts/install-keepalive.ps1", "scripts/deploy_github.py",
+    "scripts/cloud_download.py", "scripts/sync_cloud_library.py",
 ]
 
 TOKEN = ""
