@@ -16,7 +16,8 @@
   var sizeof = function (n) { n = n || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
 
   var S = { view: 'd', lib: [], cur: null, filter: 'all', lrc: [], lrcIdx: -1,
-            shuffle: false, loop: false, showingVideo: false, lastCount: -1, runs: [] };
+            shuffle: false, loop: false, showingVideo: false, lastCount: -1, runs: [],
+            dest: get('bili_dest', 'cloud'), known: {}, knownReady: false };
   var au = $('#au'), vi = $('#vi'), cv = $('#viz'), cx = cv.getContext('2d');
 
   function toast(t) { var e = $('#toast'); e.textContent = t; e.classList.add('on');
@@ -46,18 +47,104 @@
   }
   $$('#tabs button,#bottom .nav').forEach(function (b) { b.onclick = function () { go(b.dataset.v); }; });
 
+  /* ------------------------------------------------ 下载到本机 / 设备 */
+  function cleanName(it) {
+    return String(it.song || it.title || it.name || 'song')
+      .replace(/[\\/:*?"<>|\r\n]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'song';
+  }
+  function saveToDevice(url, name) {
+    return fetch(url, { cache: 'force-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }).then(function (b) {
+      var u = URL.createObjectURL(b), a = document.createElement('a');
+      a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+      return b.size;
+    }).catch(function (e) { toast('下载失败：' + e.message); return 0; });
+  }
+  function downloadItem(it, withLyrics) {
+    if (!it || !it.url) return Promise.resolve(0);
+    var ext = String(it.url).split('.').pop().toLowerCase() || (it.kind === 'mp3' ? 'mp3' : 'mp4');
+    var nm = cleanName(it) + '-' + (it.name || it.id) + '.' + ext;
+    return saveToDevice(relative(it.url), nm).then(function (n) {
+      if (n && withLyrics && it.lyrics)
+        return saveToDevice(relative(it.lyrics), cleanName(it) + '-' + (it.name || it.id) + '.lrc');
+      return n;
+    });
+  }
+  function chainDownload(items) {
+    var i = 0;
+    function step() {
+      if (i >= items.length) { toast('💾 已保存到本设备：' + items.length + ' 个文件'); return; }
+      var it = items[i++];
+      downloadItem(it, true).then(function () { setTimeout(step, 350); });
+    }
+    step();
+  }
+  function getPending() { try { return JSON.parse(get('bili_pending', '[]')); } catch (e) { return []; } }
+  function setPending(a) { set('bili_pending', JSON.stringify(a.slice(-10))); }
+
+  function localBase() { return (get('bili_local', 'http://127.0.0.1:8777') || '').replace(/\/+$/, ''); }
+  function localState(txt, ok) {
+    ['#localState', '#localState2'].forEach(function (s) { if ($(s)) $(s).textContent = txt; });
+  }
+  function probeLocal() {
+    var base = localBase();
+    if (!/^https?:\/\//.test(base)) { localState('地址无效'); return Promise.resolve(false); }
+    var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 2000);
+    return fetch(base + '/api/ping?t=' + Date.now(), { signal: ctl.signal, mode: 'cors' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        clearTimeout(timer);
+        var ok = !!(d && d.ok);
+        localState(ok ? '在线 · 可直接存到电脑硬盘' : '未检测到（自动走云端再存设备）', ok);
+        return ok;
+      }).catch(function () {
+        clearTimeout(timer);
+        localState('未检测到（自动走云端再存设备）');
+        return false;
+      });
+  }
+  function check(r) { return r.json().then(function (d) {
+    if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); }
+  function localDownload(p) {
+    var base = localBase(), hd = { 'Content-Type': 'application/json' };
+    return fetch(base + '/api/resolve', { method: 'POST', headers: hd, mode: 'cors',
+                 body: JSON.stringify({ target: p.target }) }).then(check)
+      .then(function (d) {
+        var items = (d.items || []).slice(0, 3);
+        if (!items.length) throw new Error('本机没有解析到内容');
+        return fetch(base + '/api/download', { method: 'POST', headers: hd, mode: 'cors',
+          body: JSON.stringify({ items: items, kinds: p.kinds }) }).then(check);
+      }).then(function (d) {
+        toast('💾 已交给本机下载 ' + (d.ids || []).length + ' 个任务，文件会存到电脑硬盘');
+        go('task');
+        return true;
+      });
+  }
+
   /* ------------------------------------------------ 曲库 */
   function loadLib(quiet) {
     return fetch(LIB_URL + '?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
         S.lib = (d && d.items) || [];
-        var fresh = S.lastCount >= 0 && S.lib.length > S.lastCount;
+        var freshIds = S.lib.map(function (x) { return x.id; }).filter(function (i) { return !S.known[i]; });
+        var known = {}; S.lib.forEach(function (x) { known[x.id] = 1; }); S.known = known;
+        if (S.knownReady && freshIds.length && getPending().length) {
+          setPending([]);
+          var adds = S.lib.filter(function (x) { return freshIds.indexOf(x.id) >= 0; });
+          toast('💾 云端任务完成，正在把 ' + adds.length + ' 个文件保存到本设备');
+          chainDownload(adds);
+        }
+        S.knownReady = true;
+        var freshCount = S.lastCount >= 0 && S.lib.length > S.lastCount;
         S.lastCount = S.lib.length;
         $('#cloudDot').className = 'dot ok';
         $('#cloudTxt').textContent = '云端在线 · ' + S.lib.length + ' 首';
         renderLib(); renderStat(d);
-        if (fresh) toast('☁️ 云端曲库已更新：' + S.lib.length + ' 首');
+        if (freshCount) toast('☁️ 云端曲库已更新：' + S.lib.length + ' 首');
       }).catch(function (e) {
         $('#cloudDot').className = 'dot';
         $('#cloudTxt').textContent = '云端读取失败';
@@ -96,12 +183,33 @@
         (x.duration ? ' · ' + fmt(x.duration) : '') + '</small></div>' +
         (x.lyrics ? '<span class="tag" style="background:#2a6a5e;color:#c9fff0">词</span>' : '') +
         '<span class="tag ' + (x.kind === 'mp4' ? 'v' : '') + '">' + String(x.kind || '').toUpperCase() + '</span>' +
-        '<span class="sz">' + sizeof(x.size) + '</span></div>';
+        '<span class="sz">' + sizeof(x.size) + '</span>' +
+        '<button class="dl" title="下载到本设备" data-dl="' + S.lib.indexOf(x) + '">⬇</button></div>';
     }).join('');
     $$('#liblist .track').forEach(function (el) {
       el.onclick = function () { play(S.lib[+el.dataset.i]); };
     });
+    $$('#liblist .dl').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var it = S.lib[+b.dataset.dl];
+        toast('💾 正在保存：' + cleanName(it));
+        downloadItem(it, true);
+      };
+    });
   }
+  $('#dlAll').onclick = function () {
+    var list = libFiltered();
+    if (!list.length) { toast('当前列表是空的'); return; }
+    if (list.length > 8) { toast('一次最多 8 个，请先用筛选缩小范围'); return; }
+    toast('💾 依次下载 ' + list.length + ' 首到本设备');
+    chainDownload(list);
+  };
+  $('#dlCur').onclick = function () {
+    if (!S.cur) { toast('先播一首'); return; }
+    toast('💾 正在保存：' + cleanName(S.cur));
+    downloadItem(S.cur, true);
+  };
   $('#libq').oninput = renderLib;
   $$('#seg button').forEach(function (b) { b.onclick = function () {
     $$('#seg button').forEach(function (x) { x.classList.remove('on'); });
@@ -246,12 +354,41 @@
   function payload(target) {
     return { target: target, kinds: kinds(), limit: 3, ts: Date.now(), v: 1 };
   }
+  function setDest(d) {
+    S.dest = d === 'device' ? 'device' : 'cloud';
+    set('bili_dest', S.dest);
+    $$('#dest button').forEach(function (b) { b.classList.toggle('on', b.dataset.d === S.dest); });
+    $('#submitJob').textContent = S.dest === 'cloud' ? '云端下载' : '下载到本机';
+    $('#submitNote').textContent = S.dest === 'cloud'
+      ? '云端任务约 1–3 分钟完成，曲库会自动刷新。首次提交需要一次 GitHub 确认（下面会说明）。'
+      : '优先直接存到运行 BiliMusic Studio 的电脑；电脑没开时先由云端下载，完成后自动保存到当前设备。';
+    if (S.dest === 'device') probeLocal();
+  }
+  $$('#dest button').forEach(function (b) { b.onclick = function () { setDest(b.dataset.d); }; });
+
   function submit() {
     var target = ($('#target').value || '').trim();
     if (!target) { toast('先输入歌名或粘贴 B 站链接'); return; }
     if (!kinds().length) { toast('至少选一种格式'); return; }
-    var p = payload(target), token = get('bili_pat', '').trim();
+    var p = payload(target);
     remember(p);
+    if (S.dest === 'device') {
+      probeLocal().then(function (ok) { return ok ? localDownload(p) : false; })
+        .then(function (done) {
+          if (done) return;
+          setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
+          cloudSubmit(p, true);
+        }).catch(function (e) {
+          toast('本机下载失败（' + e.message + '），改由云端下载后自动存到本设备');
+          setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
+          cloudSubmit(p, true);
+        });
+    } else cloudSubmit(p, false);
+  }
+  function cloudSubmit(p, autoDevice) {
+    var token = get('bili_pat', '').trim();
+    var okMsg = autoDevice ? '☁️ 云端任务已提交，完成后会自动下载到本设备'
+                           : '☁️ 云端任务已提交，约 1–3 分钟出结果';
     if (token) {
       fetch(REPO_API + '/actions/workflows/cloud.yml/dispatches', {
         method: 'POST',
@@ -259,12 +396,12 @@
                    'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
         body: JSON.stringify({ ref: 'main', inputs: { target: p.target, kinds: p.kinds.join(','), limit: '3' } })
       }).then(function (r) {
-        if (r.status === 204) { toast('☁️ 云端任务已提交，约 1–3 分钟出结果'); go('task'); setTimeout(loadRuns, 2500); }
+        if (r.status === 204) { toast(okMsg); go('task'); setTimeout(loadRuns, 2500); }
         else return r.json().then(function (d) { throw new Error(d.message || ('HTTP ' + r.status)); });
-      }).catch(function (e) { toast('提交失败：' + e.message + '（可改用确认页方式）'); fallbackIssue(p); });
-    } else fallbackIssue(p);
+      }).catch(function (e) { toast('提交失败：' + e.message + '（可改用确认页方式）'); fallbackIssue(p, autoDevice); });
+    } else fallbackIssue(p, autoDevice);
   }
-  function fallbackIssue(p) {
+  function fallbackIssue(p, autoDevice) {
     var body = '云端下载任务（提交本 issue 即开始，处理完会自动关闭）\n\n' +
       '```\n' + JSON.stringify(p, null, 2) + '\n```\n\n<!--BILIMUSIC ' + JSON.stringify(p) + '-->\n\n' +
       '由 BiliMusic Studio 云端版自动创建。';
@@ -273,7 +410,9 @@
     toast('已打开 GitHub 确认页，点「Submit new issue」即可');
     var w = window.open(url, '_blank', 'noopener');
     if (!w) location.href = url;
-    $('#submitNote').textContent = '若确认页没弹出，请允许弹出窗口；提交后回到这里，曲库会自动刷新。';
+    $('#submitNote').textContent = autoDevice
+      ? '提交确认页后回到这里：云端任务完成、曲库出现新歌时会自动下载到本设备。'
+      : '若确认页没弹出，请允许弹出窗口；提交后回到这里，曲库会自动刷新。';
   }
   function remember(p) {
     var a = []; try { a = JSON.parse(get('bili_jobs', '[]')); } catch (e) {}
@@ -303,7 +442,11 @@
       return '<div class="run"><span class="st"></span><div class="tx"><b>' + esc(j.target) + '</b><small>本机提交 · ' +
         esc(new Date(j.ts).toLocaleString()) + ' · ' + esc((j.kinds || []).join(' + ')) + '</small></div></div>';
     }).join('');
-    $('#runs').innerHTML = html + localHtml || '<div class="empty">☁️<span>还没有云端任务，去「发现」提交一个</span></div>';
+    var pend = getPending().slice(-3).map(function (j) {
+      return '<div class="run"><span class="st in_progress"></span><div class="tx"><b>💾 待存到本设备：' +
+        esc(j.target) + '</b><small>云端任务完成后自动下载到这台设备</small></div></div>';
+    }).join('');
+    $('#runs').innerHTML = pend + html + localHtml || '<div class="empty">☁️<span>还没有云端任务，去「发现」提交一个</span></div>';
     var n = S.runs.filter(function (r) { return r.status !== 'completed'; }).length;
     $('#runBadge').hidden = !n; $('#runBadge').textContent = n;
   }
@@ -319,10 +462,18 @@
   $('#savePat').onclick = function () { set('bili_pat', $('#pat').value.trim()); toast('令牌只保存在这台设备，已生效'); };
   $('#clearPat').onclick = function () { set('bili_pat', ''); $('#pat').value = ''; toast('已清除'); };
   $('#copySite').onclick = function () { copy(SITE); toast('固定域名已复制：' + SITE); };
+  $('#localUrl').value = localBase();
+  $('#saveLocal').onclick = function () {
+    var v = ($('#localUrl').value || '').trim().replace(/\/+$/, '');
+    set('bili_local', v || 'http://127.0.0.1:8777');
+    localState('检测中…');
+    probeLocal().then(function (ok) { toast(ok ? '💾 本机服务在线，可以直接下载到电脑' : '没检测到本机服务，将自动走云端再存设备'); });
+  };
   $('#switchView').onclick = function () { var v = S.view === 'm' ? 'd' : 'm'; set('bili_view', v); location.href = BASE + 'app.html?v=' + v; };
 
   /* ------------------------------------------------ 启动 */
   initView();
+  setDest(S.dest);
   loadLib();
   loadRuns();
   setInterval(function () { loadLib(true); }, 30000);
