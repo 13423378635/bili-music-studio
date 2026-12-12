@@ -80,6 +80,46 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "application/javascript; cha
         ".ico": "image/x-icon"}
 
 
+def cloud_submit(b: dict) -> dict:
+    """把本地界面里的下载任务也提交一份到 GitHub Actions 云端曲库。"""
+    target = (b.get("target") or "").strip()
+    kinds = [k for k in (b.get("kinds") or ["mp3"])
+             if k in ("mp3", "mp4", "visual", "lyrics")]
+    if not target:
+        return {"error": "缺少云端任务内容"}
+    if not kinds:
+        kinds = ["mp3"]
+    tok = (b.get("token") or "").strip()
+    if not tok:
+        try:
+            with open(os.path.expanduser("~/.bili-music-github-token"), encoding="utf-8") as f:
+                tok = f.read().strip()
+        except OSError:
+            pass
+    if not tok:
+        return {"error": "未找到 GitHub 令牌（~/.bili-music-github-token）"}
+    payload = {"ref": "main", "inputs": {"target": target[:200],
+               "kinds": ",".join(kinds), "limit": "3"}}
+    req = urllib.request.Request(
+        "https://api.github.com/repos/13423378635/bili-music-studio/actions/workflows/cloud.yml/dispatches",
+        data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json", "User-Agent": "BiliMusicStudio",
+                 "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            if r.status in (200, 201, 204):
+                return {"ok": True, "target": target, "kinds": kinds}
+            return {"error": "云端返回 HTTP %d" % r.status}
+    except Exception as e:
+        msg = ""
+        try:
+            msg = e.read().decode("utf-8", "replace")[:220]
+        except Exception:
+            pass
+        return {"error": "云端提交失败：%s %s" % (e, msg)}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BiliMusic/1.0"
 
@@ -94,6 +134,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -245,6 +288,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
     # ------------------------------------------------------------ POST
+    def do_OPTIONS(self):
+        self._send(204, b"")
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         p = u.path
@@ -266,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(core.save_config(b))
             if p == "/api/tasks/clear":
                 return self._json({"ok": True, "cleared": core.clear_finished()})
+            if p == "/api/cloud-submit":
+                return self._json(cloud_submit(b))
             if p == "/api/open":
                 core.open_in_explorer(b.get("path", ""))
                 return self._json({"ok": True})
