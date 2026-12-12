@@ -16,6 +16,7 @@ echo  正在创建/同步仓库…
 "%PY%" scripts\deploy_github.py
 echo.
 echo  正在把本机曲库同步上云（固定域名可直接播放）…
+"%PY%" scripts\upload_cloud_media.py --pull --only
 "%PY%" scripts\sync_cloud_library.py
 "%PY%" scripts\upload_cloud_media.py
 echo.
