@@ -1,0 +1,89 @@
+name: 云端下载（关机也能用）
+
+# 任务由网页一键提交（workflow_dispatch）或 GitHub 确认页（issues: opened）触发，
+# 全程在 GitHub 的 runner 上完成，不依赖用户家里的电脑。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: '歌名 / BV 号 / B 站链接 / 分享文本'
+        required: true
+        type: string
+      kinds:
+        description: '格式（逗号分隔）'
+        required: false
+        default: 'mp3,visual,lyrics'
+        type: string
+      limit:
+        description: '最多处理几条'
+        required: false
+        default: '3'
+        type: string
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: cloud-download
+  cancel-in-progress: false
+
+jobs:
+  download:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && contains(github.event.issue.body, '<!--BILIMUSIC'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 准备云端环境
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python -m pip install -q --upgrade yt-dlp imageio-ffmpeg qrcode
+          python -m py_compile core.py scripts/cloud_download.py
+
+      - name: 云端解析与下载
+        env:
+          CLOUD_TARGET: ${{ inputs.target }}
+          CLOUD_KINDS: ${{ inputs.kinds }}
+          CLOUD_LIMIT: ${{ inputs.limit }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: python scripts/cloud_download.py
+
+      - name: 发布曲库到固定域名
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/cloud
+          if git diff --cached --quiet; then
+            echo "没有新增文件"
+          else
+            git commit -m "cloud: 云端曲库更新"
+            git push
+          fi
+
+      - name: 关闭任务确认页
+        if: always() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -d "{\"body\":\"云端任务已处理：\`$JOB_STATUS\`。曲库会自动刷新，回到固定域名即可播放。\"}" \
+            "https://api.github.com/repos/${{ github.repository }}/issues/$ISSUE_NUMBER/comments"
+          curl -sS -X PATCH -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" -d '{"state":"closed"}' \
+            "https://api.github.com/repos/${{ github.repository }}/issues/$ISSUE_NUMBER" > /dev/null
