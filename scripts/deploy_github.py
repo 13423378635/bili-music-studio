@@ -48,6 +48,7 @@ FILES = [
     ".github/workflows/cloud.yml",
     "scripts/keepalive.ps1", "scripts/install-keepalive.ps1", "scripts/deploy_github.py",
     "scripts/cloud_download.py", "scripts/sync_cloud_library.py",
+    "scripts/upload_cloud_media.py",
 ]
 
 TOKEN = ""
