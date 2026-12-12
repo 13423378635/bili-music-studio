@@ -1,0 +1,27 @@
+# 运行数据与产物（不入库）
+music/
+dist/
+build/
+*.exe
+*.spec
+__pycache__/
+*.py[cod]
+config.json
+BiliMusic.log
+BiliMusic.keepalive.log
+.keepalive-grace
+.port
+.desktop-profile/
+nul)
+
+# Python 本地环境
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
