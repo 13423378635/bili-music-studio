@@ -1,0 +1,45 @@
+name: 保活心跳
+
+# 每 3 天做一次编译自检并写回 STATUS.md。
+# GitHub 会停用 60 天无活动的仓库的定时任务，这个心跳让仓库与工作流保持存活。
+on:
+  schedule:
+    - cron: '17 3 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: 编译自检
+        run: python -m py_compile core.py app.py exe_main.py
+
+      - name: 更新心跳状态
+        run: |
+          {
+            echo "# 构建与保活状态"
+            echo
+            echo "最近心跳：$(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+            echo "编译自检：通过（core.py / app.py / exe_main.py）"
+          } > STATUS.md
+
+      - name: 提交心跳
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add STATUS.md
+          if git diff --cached --quiet; then
+            echo "状态无变化，跳过提交"
+          else
+            git commit -m "chore: keep-alive heartbeat [skip ci]"
+            git push
+          fi
