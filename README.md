@@ -4,6 +4,20 @@
 
 > 仅用于对自己有权保存的内容做个人存档与收听，请勿搬运、传播或商用；转码不会提升源音轨音质。
 
+## ☁️ 固定域名（电脑关机也能用）
+
+**https://13423378635.github.io/bili-music-studio/**
+
+打开这个域名会**自动识别设备**：手机 / 平板进入触摸大按钮的手机版窗口，电脑进入宽屏多栏的电脑版窗口（`?v=m` / `?v=d` 可强制），手机浏览器「添加到主屏幕」后可像 App 一样打开（PWA）。
+
+- 页面、音乐、封面、歌词全部托管在 GitHub Pages，**电脑关机、服务掉线都不影响**。
+- 播放、同步歌词、实时频谱、随机 / 循环、曲库搜索都在云端页面里完成。
+- 在「发现」输入歌名 / BV 号 / B 站链接提交下载任务，由 **GitHub Actions（`.github/workflows/cloud.yml`）** 在云端解析、下载、转码并回写 `docs/cloud/`，约 1–3 分钟后曲库自动刷新。
+  - 提交方式一：打开 GitHub 确认页点一下「Submit new issue」（无需任何配置）。
+  - 提交方式二：在「设置」里填入自己的 GitHub 令牌（仅存本机浏览器），即可在本页一键触发。
+- 云端下载的清晰度默认 480P / 192k，单次最多 3 条，避免跑满免费额度。
+- 本机已有的曲库可用 `python scripts/sync_cloud_library.py` 同步上云（自动改成 ASCII 安全文件名并生成 `docs/cloud/library.json`）。
+
 ## 快速开始
 
 ### 方式一：EXE（最省事，不用装 Python）
@@ -39,9 +53,10 @@ Windows 也可双击 `启动.bat` 按菜单选择，或直接双击 `电脑版.b
 core.py            解析 / 下载 / 歌词 / 可视化 / 任务队列 / 曲库
 app.py             标准库 HTTP 服务、REST API、Range 媒体流、UA 分流
 exe_main.py        EXE 入口（无控制台、自动开窗、防重复实例）
-web/               电脑版与手机版单页界面
-scripts/           本机保活与部署脚本
-.github/workflows/ GitHub Actions：构建 EXE + 定时保活心跳
+web/               电脑版与手机版单页界面（本机服务）
+docs/              固定域名云端站点：设备分流入口、双布局应用、PWA、cloud/ 曲库
+scripts/           本机保活、云端曲库同步与部署脚本
+.github/workflows/ GitHub Actions：构建 EXE + 云端下载 + 定时保活心跳
 ```
 
 成品保存在同目录 `music/`（`mp3/`、`mp4/`、`covers/`），配置写在 `config.json`。
