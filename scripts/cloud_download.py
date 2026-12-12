@@ -194,6 +194,38 @@ def fetch_stream(urls: list, dst: str) -> str:
     raise RuntimeError("所有 CDN 线路均不可用（境外 IP 被 B 站风控）")
 
 
+def short_visual(item: dict, mp3: str, cover: str) -> str:
+    """云端专用：生成 120 秒 / 480P 的轻量带画面视频。
+
+    core.make_visual_mp4 会按整首音频长度生成 720P 视频，遇到 1 小时的
+    学习 BGM 会跑满半小时并产出上百 MB（GitHub 单文件上限 100MB），
+    所以云端统一做短版：封面 + 动态波形，约 8–12MB。
+    """
+    ff = core.ffmpeg_exe()
+    dst = os.path.join(core.sub_dir("tmp"), "vis_%s.mp4" % next_stem())
+    if cover and os.path.isfile(cover):
+        fc = ("[0:v]scale=854:480:force_original_aspect_ratio=increase,crop=854:480,"
+              "boxblur=10:2,eq=brightness=-0.15[bg];"
+              "[1:a]showwaves=s=800x160:mode=cline:colors=0x7ee8fa|0x4a90e2,"
+              "format=rgba[wv];[bg][wv]overlay=27:300[v]")
+        cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-loop", "1",
+               "-framerate", "20", "-i", cover, "-i", mp3,
+               "-filter_complex", fc, "-map", "[v]", "-map", "1:a"]
+    else:
+        fc = ("[1:a]showwaves=s=800x200:mode=cline:colors=0x7ee8fa|0x4a90e2,"
+              "format=rgba[wv];[0:v][wv]overlay=27:140[v]")
+        cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+               "-i", "color=c=0x101828:s=854:480:r=20", "-i", mp3,
+               "-filter_complex", fc, "-map", "[v]", "-map", "1:a"]
+    cmd += ["-t", "120", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-shortest", "-movflags", "+faststart", dst]
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="ignore", timeout=600)
+    if r.returncode != 0 or not os.path.isfile(dst):
+        raise RuntimeError("短版可视化生成失败: " + (r.stderr or "")[-200:])
+    return dst
+
+
 def direct_download(item: dict, kind: str, streams: dict) -> str:
     ff = core.ffmpeg_exe()
     name = core.safe_name(item.get("title", "song"))
@@ -289,17 +321,16 @@ def run(task: dict) -> int:
                 mp4 = grab("mp4")
         except Exception as e:
             log("  MP4 失败:", e)
-        visual = ""
-        if "visual" in kinds and mp3:
-            try:
-                visual = core.make_visual_mp4(it, hook)
-                if visual and "mp4" in kinds and mp4 and os.path.isfile(mp4):
-                    visual = ""   # 已有真视频就不重复塞可视化
-            except Exception as e:
-                log("  可视化失败:", e)
-        # 歌词（即使没选也顺手从 core 的 sidecar 里拿）
+        # 歌词/封面（即使没选也顺手从 core 的 sidecar 里拿）
         base_media = mp3 or mp4
         cover, lrc = sidecars(it, base_media) if base_media else ("", "")
+        visual = ""
+        if "visual" in kinds and mp3 and not (mp4 and "mp4" in kinds):
+            try:
+                visual = short_visual(it, mp3, cover)
+                log("  短版带画面视频已生成")
+            except Exception as e:
+                log("  可视化失败:", e)
         if "lyrics" not in kinds:
             lrc = ""
         for src, kind in ((mp3, "mp3"), (mp4, "mp4"), (visual, "mp4")):
