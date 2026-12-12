@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>BiliMusic Studio · 云端曲库</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="v-d">
+<div class="bg a"></div><div class="bg b"></div>
+
+<header class="top">
+  <div class="brand"><span class="logo">♫</span><div><b>BiliMusic</b><small id="viewTag">电脑版 · 云端</small></div></div>
+  <nav class="tabs" id="tabs">
+    <button data-v="find" class="on">发现</button>
+    <button data-v="lib">曲库</button>
+    <button data-v="play">播放</button>
+    <button data-v="task">任务 <em id="runBadge" hidden>0</em></button>
+    <button data-v="set">设置</button>
+  </nav>
+  <div class="cloud"><span class="dot" id="cloudDot"></span><span id="cloudTxt">连接云端…</span></div>
+</header>
+
+<main class="main">
+  <!-- ============ 发现：提交云端下载 ============ -->
+  <section class="page on" id="p-find">
+    <div class="hero card">
+      <h1>把 B 站的好音乐，收进云端曲库</h1>
+      <p>输入歌名 / 粘贴 B 站链接、BV 号、分享文本、合集或 UP 主主页 —— 由云端自动解析并下载，电脑关机也照常完成。</p>
+      <div class="inputline">
+        <input id="target" type="search" enterkeyhint="search" placeholder="搜歌名，或粘贴 BV 号 / B 站链接">
+        <button id="submitJob" class="primary">云端下载</button>
+      </div>
+      <div class="kinds">
+        <label class="chk on"><input type="checkbox" id="k-mp3" checked><span></span>MP3 音频</label>
+        <label class="chk"><input type="checkbox" id="k-mp4"><span></span>MP4 视频</label>
+        <label class="chk on"><input type="checkbox" id="k-visual" checked><span></span>带画面视频</label>
+        <label class="chk on"><input type="checkbox" id="k-lyrics" checked><span></span>同步歌词</label>
+      </div>
+      <div class="chips" id="chips"></div>
+      <p class="note" id="submitNote">云端任务约 1–3 分钟完成，曲库会自动刷新。首次提交需要一次 GitHub 确认（下面会说明）。</p>
+    </div>
+    <div class="card">
+      <div class="card-h"><b>☁️ 云端服务状态</b><button class="mini" id="refreshAll">刷新</button></div>
+      <div class="stat" id="stat"><span>曲库</span><span>加载中…</span></div>
+    </div>
+  </section>
+
+  <!-- ============ 曲库 ============ -->
+  <section class="page" id="p-lib">
+    <div class="card">
+      <div class="card-h"><b>🎵 云端曲库</b><button class="mini" id="refreshLib">刷新</button></div>
+      <input id="libq" class="wide" placeholder="筛选歌名 / 歌手…">
+      <div class="seg" id="seg"><button class="on" data-k="all">全部</button><button data-k="mp3">MP3</button><button data-k="mp4">MP4</button></div>
+      <div id="liblist" class="list"></div>
+      <div id="libEmpty" class="empty">☁️<span>曲库还没有内容，去「发现」提交一个云端下载任务</span></div>
+    </div>
+  </section>
+
+  <!-- ============ 播放 ============ -->
+  <section class="page" id="p-play">
+    <div class="player card">
+      <div class="stage">
+        <canvas id="viz" width="600" height="600"></canvas>
+        <div class="cover" id="coverBox"><img id="cover" src="" alt="封面"><span id="coverFb">♫</span></div>
+        <video id="vi" playsinline webkit-playsinline hidden></video>
+        <span class="tag" id="stageTag">音频可视化</span>
+      </div>
+      <div class="now"><h2 id="nTitle">还没有播放</h2><p id="nSub">去「曲库」点一首，或先到「发现」下载</p></div>
+      <div class="seek"><span id="tCur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0"><span id="tTot">0:00</span></div>
+      <div class="ctrl">
+        <button class="rnd" id="shuffle">🔀</button>
+        <button class="skip" id="prev">⏮</button>
+        <button class="playbig" id="play">▶</button>
+        <button class="skip" id="next">⏭</button>
+        <button class="rnd" id="loop">🔁</button>
+      </div>
+      <div class="quick">
+        <button id="toggleVideo" hidden>▣ 看视频</button>
+        <button id="copyLink">🔗 复制本曲链接</button>
+      </div>
+      <div class="lrc-h"><b>歌词</b><span id="lrcSrc"></span></div>
+      <div id="lrc" class="lrc"><div class="lrc-empty">播放后这里显示同步歌词</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 任务 ============ -->
+  <section class="page" id="p-task">
+    <div class="card">
+      <div class="card-h"><b>☁️ 云端下载任务</b><button class="mini" id="refreshRuns">刷新</button></div>
+      <div id="runs" class="runs"></div>
+      <p class="note">任务由 GitHub Actions 在云端执行，不占用你的电脑。完成后曲库自动出现新歌。</p>
+    </div>
+  </section>
+
+  <!-- ============ 设置 ============ -->
+  <section class="page" id="p-set">
+    <div class="card">
+      <div class="card-h"><b>⚙️ 固定域名 / 设备</b></div>
+      <div class="kv"><span>当前域名</span><code id="siteUrl"></code></div>
+      <div class="kv"><span>当前界面</span><span id="curView"></span></div>
+      <button class="wide-btn" id="switchView">🔄 切换到另一套界面</button>
+      <button class="wide-btn" id="copySite">🔗 复制固定域名</button>
+      <p class="note">手机浏览器菜单里选「添加到主屏幕」，即可像 App 一样一键打开；域名永久固定，电脑关机也能访问。</p>
+    </div>
+    <div class="card">
+      <div class="card-h"><b>🔑 一键提交（可选）</b></div>
+      <p class="note">不填也能用：提交任务时会打开 GitHub 确认页，点一下「Submit」即可。若填入自己的 GitHub 令牌（只保存在这台设备的浏览器里，不会上传），可以直接在本页一键触发下载。</p>
+      <input id="pat" class="wide" type="password" placeholder="github_pat_… 或 ghp_…（可选）" autocomplete="off">
+      <button class="wide-btn" id="savePat">保存令牌（仅本机）</button>
+      <button class="wide-btn ghost" id="clearPat">清除本机令牌</button>
+    </div>
+    <div class="card">
+      <div class="card-h"><b>ℹ️ 关于</b></div>
+      <p class="note">静态页面托管在 GitHub Pages，音乐文件与曲库数据存于同一仓库，下载由 GitHub Actions 云端执行 —— 因此本机离线也能打开、播放、提交下载。</p>
+      <p class="note">仅用于本人有版权或获授权内容的个人存档，请勿搬运或商用。</p>
+      <a class="wide-btn" href="https://github.com/13423378635/bili-music-studio" target="_blank" rel="noopener">查看项目仓库 ↗</a>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom" id="bottom">
+  <button class="nav on" data-v="find"><i>🔍</i><span>发现</span></button>
+  <button class="nav" data-v="lib"><i>🎵</i><span>曲库</span></button>
+  <button class="nav" data-v="play"><i>▶</i><span>播放</span></button>
+  <button class="nav" data-v="task"><i>☁️</i><span>任务</span></button>
+  <button class="nav" data-v="set"><i>⚙</i><span>设置</span></button>
+</nav>
+
+<audio id="au" crossorigin="anonymous"></audio>
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
