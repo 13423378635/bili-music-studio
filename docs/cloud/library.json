@@ -1,6 +1,24 @@
 {
- "updated": "2026-12-12T08:49:36+00:00",
+ "updated": "2026-12-12T09:24:35+00:00",
  "items": [
+  {
+   "id": "mp3:t0008",
+   "kind": "mp3",
+   "name": "t0008",
+   "file": "t0008.mp3",
+   "title": "【4K Hi-Res】园游会-周杰伦",
+   "author": "如歌如梦",
+   "song": "园游会-周杰伦",
+   "singer": "周杰伦",
+   "bvid": "BV19sn86FEa1",
+   "duration": 256,
+   "size": 6135274,
+   "cover": "cloud/covers/t0008.jpg",
+   "lyrics": "",
+   "url": "cloud/media/t0008.mp3",
+   "origin": "cloud",
+   "added": "2026-12-12T09:24:35+00:00"
+  },
   {
    "id": "mp3:t0007",
    "kind": "mp3",
