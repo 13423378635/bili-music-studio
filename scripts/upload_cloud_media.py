@@ -66,6 +66,18 @@ def main() -> int:
     if not TOK:
         print("缺少 GitHub 令牌")
         return 2
+    # --pull：先把云端最新的 library.json 拉回本机，避免本机同步覆盖云端新增的歌
+    if "--pull" in sys.argv:
+        code, cur = req("GET", "/repos/%s/%s/contents/docs/cloud/library.json" % (OWNER, REPO))
+        if code == 200 and isinstance(cur, dict) and cur.get("content"):
+            data = json.dumps(json.loads(base64.b64decode(cur["content"])),
+                              ensure_ascii=False, indent=1).encode("utf-8")
+            open(LIB, "wb").write(data)
+            print("已拉取云端曲库索引：", len(json.loads(data)["items"]), "条")
+        else:
+            print("云端暂无曲库索引，跳过拉取")
+        if "--only" in sys.argv:
+            return 0
     files = sorted(glob.glob(os.path.join(CLOUD, "**", "*"), recursive=True))
     files = [p for p in files if os.path.isfile(p)]
     ok = skip = fail = 0
