@@ -88,6 +88,16 @@ async function download(items,kinds) {
   if(d.error){ toast(d.error); return; }
   toast(`已加入 ${d.ids.length} 个任务，点底部「任务」看进度`);
   pollTasks();
+  if($('#cloudAlso')?.checked) cloudSubmit(items,kinds);
+}
+/* 本机存硬盘 + 云端曲库各一份 */
+async function cloudSubmit(items,kinds) {
+  const t = items.length===1 && items[0].bvid
+    ? 'https://www.bilibili.com/video/'+items[0].bvid : ($('#q').value||'').trim();
+  if(!t){ toast('云端任务需要关键词或 BV 号'); return; }
+  try { const r = await api('/api/cloud-submit',{target:t,kinds});
+    toast(r.ok ? '☁️ 已同时提交云端下载' : ('云端失败：'+r.error));
+  } catch(e) { toast('云端提交失败：'+e.message); }
 }
 
 /* ---------------- 任务 ---------------- */
