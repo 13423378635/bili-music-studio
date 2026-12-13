@@ -414,6 +414,35 @@ $('#saveCfg').onclick = async () => {
   });
   loadDoctor(); toast('设置已保存');
 };
+/* ------------------------- 云端曲库取回（软件内保存，不跳转） ------------------------- */
+let lastCloudResult = null;
+async function pollCloud() {
+  let d;
+  try { d = await api('/api/cloud-status'); } catch (e) { return; }
+  $('#cloudAuto').checked = !!d.auto;
+  const r = d.result || {};
+  const msg = !d.ok ? ('云端读取失败：' + (d.error || '未知原因'))
+    : (d.running ? '⏳ 正在把云端文件直接存进本机曲库…'
+      : `云端共 ${d.total} 首 · 待取回 ${d.pending} 首 · 自动取回${d.auto ? '开' : '关'}`);
+  const extra = r.pulled && r.pulled.length
+    ? `<div>刚取回 ${r.pulled.length} 首：${esc(r.pulled.map(x => x.title).slice(0, 3).join('、'))}${r.pulled.length > 3 ? '…' : ''}</div>` : '';
+  $('#cloudBox').innerHTML = `<div>${msg}</div>${extra}`;
+  if (d.last && d.last !== lastCloudResult) {
+    lastCloudResult = d.last;
+    if (r.pulled && r.pulled.length) { refreshLib(); toast(`☁️ 已把 ${r.pulled.length} 首云端歌曲直接存进软件曲库`); }
+  }
+}
+$('#cloudPull').onclick = async () => {
+  const r = await api('/api/cloud-pull', { limit: 8 });
+  toast(r.message || '开始取回');
+  pollCloud();
+};
+$('#cloudAuto').onchange = async () => {
+  await api('/api/config', { cloud_auto_pull: $('#cloudAuto').checked });
+  toast($('#cloudAuto').checked ? '云端新歌会自动存进本机曲库' : '已关闭自动取回');
+  pollCloud();
+};
+
 $('#openRoot').onclick = () => api('/api/open', {});
 $('#shutdownBtn').onclick = async () => {
   if (!confirm('确定退出 BiliMusic Studio？网页将无法访问。')) return;
@@ -429,6 +458,7 @@ document.addEventListener('keydown', e => {
 
 /* ------------------------- 启动 ------------------------- */
 (async function init() {
-  await Promise.all([loadConfig(), loadDoctor(), loadLan(), refreshLib(), pollTasks()]);
+  await Promise.all([loadConfig(), loadDoctor(), loadLan(), refreshLib(), pollTasks(), pollCloud()]);
   renderTasks([]);
+  setInterval(pollCloud, 5000);
 })();
