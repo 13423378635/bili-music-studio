@@ -84,6 +84,16 @@
   }
   function getPending() { try { return JSON.parse(get('bili_pending', '[]')); } catch (e) { return []; } }
   function setPending(a) { set('bili_pending', JSON.stringify(a.slice(-10))); }
+  function flushPending() {
+    // 本机一上线，把网页离线时排的队交给软件，之后软件自己补下，网页不用管
+    var q = getPending();
+    if (!q.length || !S.localOk) return;
+    fetch(localBase() + '/api/cloud-queue', { method: 'POST', mode: 'cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: q.map(function (j) {
+        return { target: j.target, kinds: j.kinds || ['mp3'], ts: j.ts };
+      }) }) }).then(function () { setPending([]); }).catch(function () {});
+  }
   /* 云端取回：优先让本机软件直接把文件存进 music/，全程不跳网页、不弹浏览器下载 */
   function pullToSoftware(items, quiet) {
     if (!items || !items.length) return;
@@ -119,6 +129,7 @@
         clearTimeout(timer);
         var ok = !!(d && d.ok);
         localState(ok ? '在线 · 可直接存到电脑硬盘' : '未检测到（云端下好后软件自动取回）', ok);
+        if (ok) flushPending();
         return ok;
       }).catch(function () {
         clearTimeout(timer);
@@ -444,8 +455,15 @@
         '<div class="pvtx"><b>' + esc(it.title || '') + '</b><small>' +
         esc(it.author || 'B 站') + ' · ' + esc(it.bvid || (it.page ? 'P' + it.page : '')) +
         ' · ' + esc(it.duration_text || fmt(it.duration || 0)) + '</small></div>' +
-        '<span class="pvmk">✓</span></div>';
+        '<span class="pvmk">✓</span>' +
+        '<button class="pvgo" data-go="' + i + '" title="直接下载这一条">⬇</button></div>';
     }).join('');
+    $$('#previewList .pvgo').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        oneClick(S.preview[+b.dataset.go]);
+      };
+    });
     $$('#previewList .pvcard').forEach(function (el) {
       el.onclick = function () {
         var i = +el.dataset.i;
@@ -459,6 +477,22 @@
     });
   }
   function selectedItems() { return S.preview.filter(function (_, i) { return S.picked.has(i); }); }
+  /* 一键下载：不弹确认、不选目标 —— 本机在线直接存软件曲库，离线交云端再自动取回 */
+  function oneClick(it) {
+    if (!it) return;
+    var p = { target: it.bvid ? ('https://www.bilibili.com/video/' + it.bvid) : it.url,
+              kinds: kinds(), limit: 1, ts: Date.now(), v: 1 };
+    remember(p);
+    if (S.localOk) {
+      fetch(localBase() + '/api/download', { method: 'POST', mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: [it], kinds: kinds() }) })
+        .then(check).then(function () { toast('⬇ 已开始下载，完成后自动进曲库'); })
+        .catch(function (e) { cloudSubmit(p, true); toast('本机Download失败，已转云端：' + e.message); });
+      return;
+    }
+    cloudSubmit(p, true);
+  }
   function previewDownload(toCloud) {
     var items = selectedItems();
     if (!items.length) { toast('先点卡片勾选要下载的内容'); return; }
@@ -543,8 +577,7 @@
     if (submitting) return;
     var target = ($('#target').value || '').trim();
     if (!target) { toast('先输入歌名或粘贴 B 站链接'); return; }
-    if (!kinds().length) { toast('至少选一种格式'); return; }
-    // 一次点击只提交一个云端任务（防连点 / 多标签重复触发，避免占满 Actions）
+    // 一次点击只处理一次（防连点），不弹确认、不选目标
     var sig = target + '|' + Math.floor(Date.now() / 10000);
     if (get('bili_last_submit', '') === sig) return;
     set('bili_last_submit', sig);
@@ -552,18 +585,18 @@
     setTimeout(function () { submitting = false; }, 5000);
     var p = payload(target);
     remember(p);
-    if (S.dest === 'device') {
-      probeLocal().then(function (ok) { return ok ? localDownload(p) : false; })
-        .then(function (done) {
-          if (done) return;
-          setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
-          cloudSubmit(p, true);
-        }).catch(function (e) {
-          toast('本机下载失败（' + e.message + '），改由云端下载、软件自动取回');
-          setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
-          cloudSubmit(p, true);
-        });
-    } else cloudSubmit(p, false);
+    // 智能一键：本机在线就直接存进软件，离线则交云端，用户什么都不用选
+    probeLocal().then(function (ok) {
+      if (ok) return localDownload(p).then(function () { return true; });
+      return false;
+    }).then(function (done) {
+      if (done) return;
+      setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
+      cloudSubmit(p, true);
+    }).catch(function (e) {
+      setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
+      cloudSubmit(p, true);
+    });
   }
   function submitViaLocal(p, okMsg) {
     // 本机软件里有令牌，由它代为提交：仍在应用内完成，不打开 GitHub 网页
@@ -593,12 +626,9 @@
     });
   }
   function inAppAsk(p) {
-    // 不跳转 GitHub，也不弹新窗口：把请求留在本页，引导在应用内完成一次授权
+    // 不跳页、不弹窗、不要求输入：任务排到本机，软件上线后自动补下
     setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
-    go('set');
-    toast('需要一次授权：在下面填入 GitHub 令牌，之后提交都在应用内完成，不跳转');
-    $('#submitNote').textContent = '任务已保留在本页；填好令牌（只存这台设备）后回「发现」再点一次即可。';
-    try { $('#pat').focus(); } catch (e) {}
+    toast('已排队，本机软件启动后会自动下载，无需操作');
   }
   function remember(p) {
     var a = []; try { a = JSON.parse(get('bili_jobs', '[]')); } catch (e) {}
