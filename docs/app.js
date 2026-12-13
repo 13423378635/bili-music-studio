@@ -380,10 +380,18 @@
   }
   $$('#dest button').forEach(function (b) { b.onclick = function () { setDest(b.dataset.d); }; });
 
+  var submitting = false;
   function submit() {
+    if (submitting) return;
     var target = ($('#target').value || '').trim();
     if (!target) { toast('先输入歌名或粘贴 B 站链接'); return; }
     if (!kinds().length) { toast('至少选一种格式'); return; }
+    // 一次点击只提交一个云端任务（防连点 / 多标签重复触发，避免占满 Actions）
+    var sig = target + '|' + Math.floor(Date.now() / 10000);
+    if (get('bili_last_submit', '') === sig) return;
+    set('bili_last_submit', sig);
+    submitting = true;
+    setTimeout(function () { submitting = false; }, 5000);
     var p = payload(target);
     remember(p);
     if (S.dest === 'device') {
