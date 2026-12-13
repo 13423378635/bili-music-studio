@@ -266,6 +266,38 @@ def auto_pull_loop():
         time.sleep(300)
 
 
+def pending_loop():
+    """补下网页排队任务：本机之前没开、网页又没令牌时排的队，上线后自动执行。"""
+    pending_file = os.path.join(APP_ROOT, ".cloud-pending.json")
+    time.sleep(25)
+    while True:
+        try:
+            if os.path.isfile(pending_file):
+                with open(pending_file, encoding="utf-8") as f:
+                    jobs = json.load(f).get("items", [])
+                todo = [j for j in jobs if not j.get("done")]
+                if todo:
+                    print("  [cloud-pending] 补下 %d 个排队任务…" % len(todo), flush=True)
+                for j in todo[:8]:
+                    target = (j.get("target") or "").strip()
+                    if not target:
+                        j["done"] = True
+                        continue
+                    try:
+                        items = core.resolve(target)
+                        if items:
+                            core.submit_job(j.get("kinds") or ["mp3", "visual", "lyrics"],
+                                            items[:3], label="排队补下")
+                            j["done"] = True
+                    except Exception as e:
+                        print("  [cloud-pending] 失败:", str(e)[:90], flush=True)
+                with open(pending_file, "w", encoding="utf-8") as f:
+                    json.dump({"items": jobs[-50:]}, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        time.sleep(60)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BiliMusic/1.0"
 
@@ -464,6 +496,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(cloud_submit(b))
             if p == "/api/cloud-pull":
                 return self._json(start_cloud_pull(b.get("ids"), int(b.get("limit") or 8)))
+            if p == "/api/cloud-queue":
+                # 网页离线时排的队，等本机上线后由 pending_loop 自动补下
+                path = os.path.join(APP_ROOT, ".cloud-pending.json")
+                try:
+                    old = []
+                    if os.path.isfile(path):
+                        with open(path, encoding="utf-8") as f:
+                            old = json.load(f).get("items", [])
+                    seen = {j.get("target") for j in old}
+                    for j in b.get("items", []):
+                        if j.get("target") and j["target"] not in seen:
+                            old.append({"target": j["target"], "kinds": j.get("kinds") or ["mp3"],
+                                        "done": False, "ts": j.get("ts", 0)})
+                            seen.add(j["target"])
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump({"items": old[-50:]}, f, ensure_ascii=False, indent=1)
+                    return self._json({"ok": True, "queued": len(old)})
+                except Exception as e:
+                    return self._json({"error": str(e)}, 500)
             if p == "/api/open":
                 core.open_in_explorer(b.get("path", ""))
                 return self._json({"ok": True})
@@ -564,6 +615,7 @@ def main():
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     threading.Thread(target=auto_pull_loop, daemon=True, name="cloud-auto-pull").start()
+    threading.Thread(target=pending_loop, daemon=True, name="cloud-pending").start()
     try:
         while th.is_alive():
             time.sleep(0.5)
