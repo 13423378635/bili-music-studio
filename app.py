@@ -120,6 +120,152 @@ def cloud_submit(b: dict) -> dict:
         return {"error": "云端提交失败：%s %s" % (e, msg)}
 
 
+# ------------------------------------------------------------ 云端曲库取回
+# 云端版（固定域名）把文件放在 Pages 上；本机软件直接把它们下载进 music/，
+# 写进 meta.json，界面立刻出现，全程不跳转浏览器、不需要用户另存文件。
+CLOUD_SITE = "https://13423378635.github.io/bili-music-studio/"
+PULLED_FILE = os.path.join(APP_ROOT, ".cloud-pulled.json")
+CLOUD_STATE = {"running": False, "last": "", "result": None}
+_cloud_lock = threading.Lock()
+
+
+def _get(url: str, dst: str) -> int:
+    req = urllib.request.Request(url, headers={"User-Agent": core.UA})
+    tmp = dst + ".part"
+    with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+        while True:
+            chunk = r.read(262144)
+            if not chunk:
+                break
+            f.write(chunk)
+    if os.path.getsize(tmp) < 512:
+        os.remove(tmp)
+        raise RuntimeError("文件过小，下载失败")
+    os.replace(tmp, dst)
+    return os.path.getsize(dst)
+
+
+def cloud_manifest() -> dict:
+    req = urllib.request.Request(CLOUD_SITE + "cloud/library.json?t=%d" % int(time.time()),
+                                 headers={"User-Agent": core.UA, "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def load_pulled() -> set:
+    try:
+        with open(PULLED_FILE, encoding="utf-8") as f:
+            return set(json.load(f).get("ids", []))
+    except Exception:
+        return set()
+
+
+def save_pulled(ids: set):
+    try:
+        with open(PULLED_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ids": sorted(ids), "updated": time.strftime("%Y-%m-%d %H:%M:%S")},
+                      f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+
+
+def cloud_status() -> dict:
+    base = {"ok": True, "site": CLOUD_SITE, "total": 0, "pending": 0,
+            "auto": bool(core.config().get("cloud_auto_pull", True)),
+            "running": CLOUD_STATE["running"], "result": CLOUD_STATE["result"],
+            "last": CLOUD_STATE["last"]}
+    try:
+        lib = cloud_manifest()
+        items = lib.get("items") or []
+        pulled = load_pulled()
+        base.update({"total": len(items), "updated": lib.get("updated", ""),
+                     "pending": len([x for x in items if x.get("id") not in pulled])})
+    except Exception as e:
+        base.update({"ok": False, "error": str(e)})
+    return base
+
+
+def cloud_pull(ids=None, limit: int = 8) -> dict:
+    """把云端曲库的文件直接存进本机软件曲库（music/ + meta.json）。"""
+    with _cloud_lock:
+        lib = cloud_manifest()
+        items = lib.get("items") or []
+        pulled = load_pulled()
+        want = set(ids or [])
+        targets = [x for x in items
+                   if x.get("id") not in pulled and (not want or x.get("id") in want)][:max(1, min(limit, 20))]
+        got, failed = [], []
+        for it in targets:
+            kind = it.get("kind")
+            if kind not in ("mp3", "mp4"):
+                continue
+            name = core.safe_name(it.get("title") or it.get("song") or it.get("name") or "song")
+            ext = ".mp3" if kind == "mp3" else ".mp4"
+            dst = os.path.join(core.sub_dir(kind), name + ext)
+            try:
+                local_size = os.path.getsize(dst) if os.path.isfile(dst) else 0
+                if not local_size or abs(local_size - it.get("size", 0)) > 2048:
+                    _get(CLOUD_SITE + it["url"], dst)
+                meta = {"title": it.get("title", name), "author": it.get("author", ""),
+                        "song": it.get("song", name), "singer": it.get("singer", ""),
+                        "bvid": it.get("bvid", ""), "duration": it.get("duration", 0),
+                        "mp3": kind == "mp3", "mp4": kind == "mp4", "cloud_id": it["id"]}
+                if it.get("cover"):
+                    cpath = os.path.join(core.sub_dir("covers"), name + ".jpg")
+                    try:
+                        _get(CLOUD_SITE + it["cover"], cpath)
+                        meta["cover"] = name + ".jpg"
+                    except Exception:
+                        pass
+                if it.get("lyrics"):
+                    lpath = os.path.join(core.sub_dir(kind), name + ".lrc")
+                    try:
+                        _get(CLOUD_SITE + it["lyrics"], lpath)
+                        meta["lyrics_source"] = "云端曲库"
+                    except Exception:
+                        pass
+                core.update_index(name, meta)
+                pulled.add(it["id"])
+                save_pulled(pulled)
+                got.append({"id": it["id"], "title": meta["title"], "kind": kind})
+                print("  [cloud-pull] +", meta["title"][:46], kind, flush=True)
+            except Exception as e:
+                failed.append({"id": it.get("id"), "error": str(e)[:120]})
+                print("  [cloud-pull] 失败:", str(e)[:120], flush=True)
+        CLOUD_STATE.update({"running": False, "last": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "result": {"pulled": got, "failed": failed}})
+        return {"ok": True, "pulled": got, "failed": failed, "pending": cloud_status().get("pending", 0)}
+
+
+def start_cloud_pull(ids=None, limit: int = 8) -> dict:
+    if CLOUD_STATE["running"]:
+        return {"ok": True, "running": True, "message": "正在取回中"}
+    CLOUD_STATE["running"] = True
+    def work():
+        try:
+            cloud_pull(ids, limit)
+        except Exception as e:
+            CLOUD_STATE.update({"running": False, "last": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "result": {"error": str(e)}})
+    threading.Thread(target=work, daemon=True, name="cloud-pull").start()
+    return {"ok": True, "running": True, "message": "已在后台取回，稍候曲库自动出现"}
+
+
+def auto_pull_loop():
+    """自动取回：软件启动 20 秒后首次检查，之后每 5 分钟检查一次云端新增。"""
+    time.sleep(20)
+    while True:
+        try:
+            if core.config().get("cloud_auto_pull", True) and not CLOUD_STATE["running"]:
+                st = cloud_status()
+                if st.get("pending"):
+                    print("  [cloud-pull] 云端有 %d 首新歌，自动取回中…" % st["pending"], flush=True)
+                    start_cloud_pull(limit=4)
+        except Exception:
+            pass
+        time.sleep(300)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BiliMusic/1.0"
 
@@ -279,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, svg.encode("utf-8"), "image/svg+xml")
             if p == "/api/ping":
                 return self._json({"ok": True, "version": core.APP_VER})
+            if p == "/api/cloud-status":
+                return self._json(cloud_status())
             return self._json({"error": "not found"}, 404)
         except BrokenPipeError:
             pass
@@ -314,6 +462,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "cleared": core.clear_finished()})
             if p == "/api/cloud-submit":
                 return self._json(cloud_submit(b))
+            if p == "/api/cloud-pull":
+                return self._json(start_cloud_pull(b.get("ids"), int(b.get("limit") or 8)))
             if p == "/api/open":
                 core.open_in_explorer(b.get("path", ""))
                 return self._json({"ok": True})
@@ -413,6 +563,7 @@ def main():
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
+    threading.Thread(target=auto_pull_loop, daemon=True, name="cloud-auto-pull").start()
     try:
         while th.is_alive():
             time.sleep(0.5)
