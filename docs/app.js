@@ -443,7 +443,14 @@
 
   /* ------------------------------------------------ 首页封面墙 */
   function renderCovers() {
-    var items = S.lib.filter(function (x) { return x.cover; }).slice(0, 8);
+    // 同一首歌的 MP3 / MP4 / 可视化会占满封面墙，按歌名去重
+    var seen = {}, list = [];
+    S.lib.filter(function (x) { return x.cover; }).forEach(function (x) {
+      var key = String(x.song || x.title || x.name || '').toLowerCase();
+      if (seen[key]) return;
+      seen[key] = 1; list.push(x);
+    });
+    var items = list.slice(0, 8);
     $('#coverWall').innerHTML = items.map(function (x) {
       return '<button class="covtile" data-i="' + S.lib.indexOf(x) + '">' +
         '<img loading="lazy" src="' + esc(relative(x.cover)) + '" onerror="this.style.opacity=\'0\'">' +
@@ -473,7 +480,7 @@
     $$('#dest button').forEach(function (b) { b.classList.toggle('on', b.dataset.d === S.dest); });
     $('#submitJob').textContent = S.dest === 'cloud' ? '云端下载' : '下载到本机';
     $('#submitNote').textContent = S.dest === 'cloud'
-      ? '云端任务约 1–3 分钟完成，曲库会自动刷新。首次提交需要一次 GitHub 确认（下面会说明）。'
+      ? '云端任务约 1–3 分钟完成，提交与取回都在应用内进行，不会跳转网页。'
       : '优先直接存到运行 BiliMusic Studio 的电脑；电脑没开时先由云端下载，软件会自动把新歌取回并存进曲库。';
     if (S.dest === 'device') probeLocal();
   }
