@@ -36,6 +36,11 @@
 
     <!-- ============ 曲库 ============ -->
     <section id="p-lib" class="mpage">
+      <div style="background:#182247;border:1px solid #2a3a68;border-radius:14px;padding:12px;margin-bottom:12px">
+        <b>☁️ 云端曲库</b>
+        <div id="cloudInfo" style="color:#9fb0d6;font-size:12px;line-height:1.7;margin:6px 0">读取中…</div>
+        <button class="wide-btn" id="cloudPullBtn">⬇ 取回云端新歌（直接存进软件）</button>
+      </div>
       <input id="libq" class="wide-input" placeholder="筛选已下载的歌曲…">
       <div class="seg" id="libseg"><button class="on" data-k="all">全部</button><button data-k="mp3">MP3</button><button data-k="mp4">MP4</button></div>
       <div id="liblist" class="liblist"></div>
@@ -94,6 +99,7 @@
   <label class="sfield"><span>MP3 码率</span><select id="cfgB"><option value="128">128k</option><option value="192">192k</option><option value="256">256k</option><option value="320">320k</option></select></label>
   <label class="sline"><input type="checkbox" id="cfgL"><span></span>自动找歌词</label>
   <label class="sline"><input type="checkbox" id="cfgV"><span></span>下 MP3 自动生成带画面的视频</label>
+  <label class="sline"><input type="checkbox" id="cfgCloud"><span></span>云端新歌自动存进本机曲库</label>
   <div class="doctor" id="doctor">检测中…</div>
   <p class="tip">仅用于本人有版权或获授权内容的个人存档，请勿搬运或商用。</p>
   <button class="wide-btn" id="saveCfg">保存设置</button>
