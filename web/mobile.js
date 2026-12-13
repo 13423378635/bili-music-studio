@@ -83,8 +83,7 @@ $$('[data-bulk]').forEach(b => b.onclick = () => {
 });
 async function download(items,kinds) {
   if(!items.length) return;
-  if(items.length>8 && !confirm(`批量处理 ${items.length} 条？建议分批以免被 B 站限速`)) return;
-  const d = await api('/api/download',{items,kinds});
+  const d = await api('/api/download',{items:items.slice(0,12),kinds});
   if(d.error){ toast(d.error); return; }
   toast(`已加入 ${d.ids.length} 个任务，点底部「任务」看进度`);
   pollTasks();
