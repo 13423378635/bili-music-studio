@@ -48,11 +48,11 @@
         <label class="chk on"><input type="checkbox" id="k-lyrics" checked><span></span>同步歌词</label>
       </div>
       <div class="chips" id="chips"></div>
-      <p class="note" id="submitNote">云端任务约 1–3 分钟完成，曲库会自动刷新。首次提交需要一次 GitHub 确认（下面会说明）。</p>
+      <p class="note" id="submitNote">云端任务约 1–3 分钟完成，提交与取回都在应用内进行，不会跳转网页。</p>
     </div>
     <div class="card">
-      <div class="card-h"><b>💾 下载到本机的两种方式</b></div>
-      <p class="note">① 电脑开着并运行了 BiliMusic Studio：在「设置」里填本机服务地址，点了就直接存进电脑硬盘。<br>② 电脑关了 / 用手机：先由云端下载，曲库出现新歌后本页面会自动把文件保存到当前设备。</p>
+      <div class="card-h"><b>💾 云端 ⇄ 软件：不跳转，直接存</b></div>
+      <p class="note">① 电脑开着并运行 BiliMusic Studio：在「设置」里填本机服务地址，点了就直接存进软件曲库。<br>② 电脑关了：云端 Actions 自动下载到固定域名曲库；本机软件每 5 分钟检查一次，把新歌直接取回存进 <code>music/</code>，界面自动出现。全程不打开 GitHub 网页、不弹浏览器下载。</p>
       <div class="kv"><span>本机服务</span><span id="localState">未检测</span></div>
     </div>
     <div class="card">
@@ -64,7 +64,7 @@
   <!-- ============ 曲库 ============ -->
   <section class="page" id="p-lib">
     <div class="card">
-      <div class="card-h"><b>🎵 云端曲库</b><button class="mini" id="refreshLib">刷新</button><button class="mini" id="dlAll">⬇ 下载当前列表到设备</button></div>
+      <div class="card-h"><b>🎵 云端曲库</b><button class="mini" id="refreshLib">刷新</button><button class="mini" id="dlAll">⬇ 取回到本机软件</button></div>
       <input id="libq" class="wide" placeholder="筛选歌名 / 歌手…">
       <div class="seg" id="seg"><button class="on" data-k="all">全部</button><button data-k="mp3">MP3</button><button data-k="mp4">MP4</button></div>
       <div id="liblist" class="list"></div>
@@ -92,7 +92,7 @@
       </div>
       <div class="quick">
         <button id="toggleVideo" hidden>▣ 看视频</button>
-        <button id="dlCur">⬇ 下载本曲到设备</button>
+        <button id="dlCur">⬇ 取回本曲到软件</button>
         <button id="copyLink">🔗 复制本曲链接</button>
       </div>
       <div class="lrc-h"><b>歌词</b><span id="lrcSrc"></span></div>
@@ -128,7 +128,7 @@
     </div>
     <div class="card">
       <div class="card-h"><b>🔑 一键提交（可选）</b></div>
-      <p class="note">不填也能用：提交任务时会打开 GitHub 确认页，点一下「Submit」即可。若填入自己的 GitHub 令牌（只保存在这台设备的浏览器里，不会上传），可以直接在本页一键触发下载。</p>
+      <p class="note">不填也能用：电脑上的软件会用自己的令牌代为提交。若要完全在本页一键提交，填入自己的 GitHub 令牌（只保存在这台设备的浏览器里，不会上传）。<b>提交全程在应用内完成，不会跳转到 GitHub 网页</b>。</p>
       <input id="pat" class="wide" type="password" placeholder="github_pat_… 或 ghp_…（可选）" autocomplete="off">
       <button class="wide-btn" id="savePat">保存令牌（仅本机）</button>
       <button class="wide-btn ghost" id="clearPat">清除本机令牌</button>
