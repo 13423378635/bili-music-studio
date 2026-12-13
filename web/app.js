@@ -114,8 +114,7 @@ $$('[data-bulk]').forEach(b => b.onclick = () => {
 
 async function download(items, kinds) {
   if (!items.length) return;
-  if (items.length > 8 && !confirm(`确定批量处理 ${items.length} 条内容？建议分批，避免触发 B 站风控。`)) return;
-  const d = await api('/api/download', { items, kinds });
+  const d = await api('/api/download', { items: items.slice(0, 12), kinds });
   if (d.error) { toast(d.error); return; }
   toast(`已加入 ${d.ids.length} 个任务，去「下载任务」看进度`);
   pollTasks();
