@@ -51,6 +51,7 @@ DEFAULT_CONFIG = {
     "concurrent": 2,            # 同时下载数
     "auto_lyrics": True,        # 自动找歌词
     "auto_visual": False,       # 下 MP3 时顺带生成带画面的可视化 MP4
+    "cloud_auto_pull": True,    # 云端曲库出现新歌时自动取回到本机 music/
 }
 
 _state_lock = threading.RLock()
