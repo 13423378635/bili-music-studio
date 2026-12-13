@@ -1,0 +1,68 @@
+name: 云端搜索（本机离线也能列结果）
+
+# 网页在没有本机软件时提交关键词，Actions 解析后把结果写成 JSON 推回仓库，
+# 网页匿名读取该 JSON 即可显示封面 / 标题 / BV 号并勾选下载。
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: '歌名 / BV 号 / B 站链接'
+        required: true
+        type: string
+      token:
+        description: '本次任务 id（网页生成，结果文件名）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-search-${{ inputs.token }}
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 准备解析环境
+        run: |
+          python -m pip install -q --upgrade yt-dlp imageio-ffmpeg qrcode
+          python -m py_compile core.py scripts/cloud_search.py
+
+      - name: 云端解析并写结果
+        env:
+          CLOUD_QUERY: ${{ inputs.query }}
+          CLOUD_TOKEN: ${{ inputs.token }}
+        run: python scripts/cloud_search.py || true
+
+      - name: 发布结果到固定域名
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/cloud/search
+          if git diff --cached --quiet; then
+            echo "搜索结果无变化"
+          else
+            git commit -m "cloud: 搜索结果 ${{ inputs.token }}"
+            git push
+          fi
+
+      - name: 清理 7 天前的旧搜索结果
+        run: |
+          find docs/cloud/search -type f -name '*.json' -mtime +7 -delete
+          git add -A docs/cloud/search
+          if git diff --cached --quiet; then
+            echo "没有过期结果"
+          else
+            git commit -m "chore: 清理过期搜索结果" && git push
+          fi
