@@ -1,8 +1,14 @@
 # 运行数据与产物（不入库）
 music/
 dist/
+dist2/
+dist3/
 build/
+build2/
+build3/
 *.exe
+*.part
+.cloud-pulled.json
 *.spec
 __pycache__/
 *.py[cod]
