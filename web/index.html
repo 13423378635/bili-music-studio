@@ -115,6 +115,13 @@
 <section id="tab-settings" class="page">
   <div class="settings-grid">
     <div class="card">
+      <h3>☁️ 云端曲库 · 直接存进软件</h3>
+      <p class="muted small">固定域名云端曲库里的新歌会自动下载到本机音乐目录，不跳转网页、不用另存文件，取回后直接在这个软件里播放。</p>
+      <div id="cloudBox" class="doctor">读取云端曲库中…</div>
+      <div class="row"><button class="btn primary" id="cloudPull">⬇ 立即取回云端新歌</button>
+        <label class="switch" style="margin:0"><input type="checkbox" id="cloudAuto"><span></span> 自动取回</label></div>
+    </div>
+    <div class="card">
       <h3>⚙ 下载设置</h3>
       <label class="field"><span>视频清晰度</span><select id="cfgQuality"><option value="1080">1080P（推荐，H.264）</option><option value="720">720P</option><option value="480">480P（小体积）</option><option value="best">最高可用</option></select></label>
       <label class="field"><span>MP3 码率</span><select id="cfgBitrate"><option value="128">128 kbps</option><option value="192">192 kbps（推荐）</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
