@@ -276,6 +276,7 @@ async function loadSettings(){
   const c=await api('/api/config');
   $('#cfgQ').value=c.quality; $('#cfgB').value=c.audio_bitrate;
   $('#cfgL').checked=!!c.auto_lyrics; $('#cfgV').checked=!!c.auto_visual;
+  $('#cfgCloud').checked=!!c.cloud_auto_pull;
   const d=await api('/api/doctor');
   $('#doctor').innerHTML=`Python ${esc(d.python)} · yt-dlp ${esc(d.yt_dlp||'缺失')}<br>
     ffmpeg：${d.ffmpeg?'已就绪':'缺失'} · MP3 ${d.mp3_encoder?'支持':'不支持'} · H.264 ${d.h264_encoder?'支持':'不支持'}<br>
@@ -287,7 +288,8 @@ async function loadSettings(){
 }
 $('#saveCfg').onclick=async()=>{
   await api('/api/config',{quality:$('#cfgQ').value,audio_bitrate:$('#cfgB').value,
-    auto_lyrics:$('#cfgL').checked,auto_visual:$('#cfgV').checked});
+    auto_lyrics:$('#cfgL').checked,auto_visual:$('#cfgV').checked,
+    cloud_auto_pull:$('#cfgCloud').checked});
   toast('设置已保存'); openSheet(false);
 };
 $('#copyUrl').onclick=()=>{
@@ -298,4 +300,20 @@ $('#copyUrl').onclick=()=>{
 $('#qr').onerror=()=>$('#qr').style.display='none';
 $('#cover').onerror=()=>{ $('#cover').style.display='none'; $('#coverFb').style.display='grid'; };
 
-(async()=>{ await Promise.all([loadSettings(),refreshLib(),pollTasks()]); })();
+/* ---------------- 云端曲库取回（软件内直接保存，不跳转） ---------------- */
+let lastCloud='';
+async function pollCloud(){
+  let d; try{ d=await api('/api/cloud-status'); }catch(e){ return; }
+  if($('#cfgCloud')) $('#cfgCloud').checked=!!d.auto;
+  const r=d.result||{};
+  $('#cloudInfo').textContent = !d.ok ? ('云端读取失败：'+(d.error||'未知原因'))
+    : d.running ? '⏳ 正在把云端文件直接存进本机曲库…'
+    : `云端 ${d.total} 首 · 待取回 ${d.pending} 首 · 自动取回${d.auto?'开':'关'}`;
+  if(d.last && d.last!==lastCloud){ lastCloud=d.last;
+    if(r.pulled && r.pulled.length){ refreshLib(); toast(`☁️ 已把 ${r.pulled.length} 首直接存进软件曲库`); } }
+}
+$('#cloudPullBtn').onclick=async()=>{
+  const r=await api('/api/cloud-pull',{limit:8}); toast(r.message||'开始取回'); pollCloud();
+};
+
+(async()=>{ await Promise.all([loadSettings(),refreshLib(),pollTasks(),pollCloud()]); setInterval(pollCloud,5000); })();
