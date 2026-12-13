@@ -72,6 +72,10 @@ a{color:inherit;text-decoration:none}
 .pvcard .pvtx small{display:block;color:var(--sub);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pvcard .pvmk{width:18px;height:18px;border-radius:50%;border:1px solid var(--line);flex:none;display:grid;place-items:center;font-size:11px;color:transparent}
 .pvcard.picked .pvmk{background:var(--acc);border-color:var(--acc);color:#fff}
+.pvcard .pvgo{border:1px solid var(--line);background:#1a2b56;color:#cfe0ff;border-radius:10px;
+  width:34px;height:34px;flex:none;font-size:15px;cursor:pointer}
+.pvcard .pvgo:hover{border-color:var(--acc);background:#2a4a8f;color:#fff}
+body.v-m .pvcard .pvgo{width:44px;height:44px}
 /* 首页封面墙 */
 .cover-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:11px}
 .covtile{border:0;background:transparent;padding:0;text-align:left;min-width:0}
