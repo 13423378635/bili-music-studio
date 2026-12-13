@@ -4,7 +4,6 @@
   var BASE = location.pathname.replace(/app\.html?$/, '');          // /bili-music-studio/
   var OWNER = '13423378635', REPO = 'bili-music-studio';
   var REPO_API = 'https://api.github.com/repos/' + OWNER + '/' + REPO;
-  var NEW_ISSUE = 'https://github.com/' + OWNER + '/' + REPO + '/issues/new';
   var SITE = location.origin + BASE;
   var LIB_URL = BASE + 'cloud/library.json';
   var RUNS_API = REPO_API + '/actions/workflows/cloud.yml/runs?per_page=8';
@@ -84,6 +83,26 @@
   }
   function getPending() { try { return JSON.parse(get('bili_pending', '[]')); } catch (e) { return []; } }
   function setPending(a) { set('bili_pending', JSON.stringify(a.slice(-10))); }
+  /* 云端取回：优先让本机软件直接把文件存进 music/，全程不跳网页、不弹浏览器下载 */
+  function pullToSoftware(items, quiet) {
+    if (!items || !items.length) return;
+    return fetch(localBase() + '/api/cloud-pull', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: items.map(function (x) { return x.id; }),
+                             limit: Math.min(items.length, 8) })
+    }).then(check).then(function () {
+      toast('☁️ 已交给本机软件，直接存进曲库（不跳转）');
+      return true;
+    }).catch(function () {
+      if (quiet) {
+        toast('☁️ 已存云端；本机软件上线后会自动取回存进曲库');
+        return false;
+      }
+      toast('本机软件不在线，改为在当前页面保存到设备');
+      chainDownload(items);
+      return false;
+    });
+  }
 
   function localBase() { return (get('bili_local', 'http://127.0.0.1:8777') || '').replace(/\/+$/, ''); }
   function localState(txt, ok) {
@@ -98,11 +117,11 @@
       .then(function (d) {
         clearTimeout(timer);
         var ok = !!(d && d.ok);
-        localState(ok ? '在线 · 可直接存到电脑硬盘' : '未检测到（自动走云端再存设备）', ok);
+        localState(ok ? '在线 · 可直接存到电脑硬盘' : '未检测到（云端下好后软件自动取回）', ok);
         return ok;
       }).catch(function () {
         clearTimeout(timer);
-        localState('未检测到（自动走云端再存设备）');
+        localState('未检测到（云端下好后软件自动取回）');
         return false;
       });
   }
@@ -135,8 +154,7 @@
         if (S.knownReady && freshIds.length && getPending().length) {
           setPending([]);
           var adds = S.lib.filter(function (x) { return freshIds.indexOf(x.id) >= 0; });
-          toast('💾 云端任务完成，正在把 ' + adds.length + ' 个文件保存到本设备');
-          chainDownload(adds);
+          pullToSoftware(adds, true);
         }
         S.knownReady = true;
         var freshCount = S.lastCount >= 0 && S.lib.length > S.lastCount;
@@ -184,7 +202,7 @@
         (x.lyrics ? '<span class="tag" style="background:#2a6a5e;color:#c9fff0">词</span>' : '') +
         '<span class="tag ' + (x.kind === 'mp4' ? 'v' : '') + '">' + String(x.kind || '').toUpperCase() + '</span>' +
         '<span class="sz">' + sizeof(x.size) + '</span>' +
-        '<button class="dl" title="下载到本设备" data-dl="' + S.lib.indexOf(x) + '">⬇</button></div>';
+        '<button class="dl" title="取回到本机软件曲库" data-dl="' + S.lib.indexOf(x) + '">⬇</button></div>';
     }).join('');
     $$('#liblist .track').forEach(function (el) {
       el.onclick = function () { play(S.lib[+el.dataset.i]); };
@@ -192,9 +210,7 @@
     $$('#liblist .dl').forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation();
-        var it = S.lib[+b.dataset.dl];
-        toast('💾 正在保存：' + cleanName(it));
-        downloadItem(it, true);
+        pullToSoftware([S.lib[+b.dataset.dl]]);
       };
     });
   }
@@ -202,13 +218,11 @@
     var list = libFiltered();
     if (!list.length) { toast('当前列表是空的'); return; }
     if (list.length > 8) { toast('一次最多 8 个，请先用筛选缩小范围'); return; }
-    toast('💾 依次下载 ' + list.length + ' 首到本设备');
-    chainDownload(list);
+    pullToSoftware(list);
   };
   $('#dlCur').onclick = function () {
     if (!S.cur) { toast('先播一首'); return; }
-    toast('💾 正在保存：' + cleanName(S.cur));
-    downloadItem(S.cur, true);
+    pullToSoftware([S.cur]);
   };
   $('#libq').oninput = renderLib;
   $$('#seg button').forEach(function (b) { b.onclick = function () {
@@ -361,7 +375,7 @@
     $('#submitJob').textContent = S.dest === 'cloud' ? '云端下载' : '下载到本机';
     $('#submitNote').textContent = S.dest === 'cloud'
       ? '云端任务约 1–3 分钟完成，曲库会自动刷新。首次提交需要一次 GitHub 确认（下面会说明）。'
-      : '优先直接存到运行 BiliMusic Studio 的电脑；电脑没开时先由云端下载，完成后自动保存到当前设备。';
+      : '优先直接存到运行 BiliMusic Studio 的电脑；电脑没开时先由云端下载，软件会自动把新歌取回并存进曲库。';
     if (S.dest === 'device') probeLocal();
   }
   $$('#dest button').forEach(function (b) { b.onclick = function () { setDest(b.dataset.d); }; });
@@ -379,40 +393,46 @@
           setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
           cloudSubmit(p, true);
         }).catch(function (e) {
-          toast('本机下载失败（' + e.message + '），改由云端下载后自动存到本设备');
+          toast('本机下载失败（' + e.message + '），改由云端下载、软件自动取回');
           setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
           cloudSubmit(p, true);
         });
     } else cloudSubmit(p, false);
   }
+  function submitViaLocal(p, okMsg) {
+    // 本机软件里有令牌，由它代为提交：仍在应用内完成，不打开 GitHub 网页
+    return fetch(localBase() + '/api/cloud-submit', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: p.target, kinds: p.kinds })
+    }).then(check).then(function () {
+      toast(okMsg); go('task'); setTimeout(loadRuns, 2500);
+    });
+  }
   function cloudSubmit(p, autoDevice) {
     var token = get('bili_pat', '').trim();
-    var okMsg = autoDevice ? '☁️ 云端任务已提交，完成后会自动下载到本设备'
+    var okMsg = autoDevice ? '☁️ 云端任务已提交，完成后由本机软件自动取回存进曲库'
                            : '☁️ 云端任务已提交，约 1–3 分钟出结果';
-    if (token) {
-      fetch(REPO_API + '/actions/workflows/cloud.yml/dispatches', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
-                   'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
-        body: JSON.stringify({ ref: 'main', inputs: { target: p.target, kinds: p.kinds.join(','), limit: '3' } })
-      }).then(function (r) {
-        if (r.status === 204) { toast(okMsg); go('task'); setTimeout(loadRuns, 2500); }
-        else return r.json().then(function (d) { throw new Error(d.message || ('HTTP ' + r.status)); });
-      }).catch(function (e) { toast('提交失败：' + e.message + '（可改用确认页方式）'); fallbackIssue(p, autoDevice); });
-    } else fallbackIssue(p, autoDevice);
+    if (!token) return submitViaLocal(p, okMsg).catch(function () { inAppAsk(p); });
+    return fetch(REPO_API + '/actions/workflows/cloud.yml/dispatches', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+                 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: JSON.stringify({ ref: 'main', inputs: { target: p.target, kinds: p.kinds.join(','), limit: '3' } })
+    }).then(function (r) {
+      if (r.status === 204) { toast(okMsg); go('task'); setTimeout(loadRuns, 2500); }
+      else return r.json().then(function (d) { throw new Error(d.message || ('HTTP ' + r.status)); });
+    }).catch(function (e) {
+      toast('直接提交失败（' + e.message + '），尝试本机软件代提交');
+      return submitViaLocal(p, okMsg).catch(function () { inAppAsk(p); });
+    });
   }
-  function fallbackIssue(p, autoDevice) {
-    var body = '云端下载任务（提交本 issue 即开始，处理完会自动关闭）\n\n' +
-      '```\n' + JSON.stringify(p, null, 2) + '\n```\n\n<!--BILIMUSIC ' + JSON.stringify(p) + '-->\n\n' +
-      '由 BiliMusic Studio 云端版自动创建。';
-    var url = NEW_ISSUE + '?title=' + encodeURIComponent('[云端下载] ' + p.target.slice(0, 60)) +
-              '&body=' + encodeURIComponent(body);
-    toast('已打开 GitHub 确认页，点「Submit new issue」即可');
-    var w = window.open(url, '_blank', 'noopener');
-    if (!w) location.href = url;
-    $('#submitNote').textContent = autoDevice
-      ? '提交确认页后回到这里：云端任务完成、曲库出现新歌时会自动下载到本设备。'
-      : '若确认页没弹出，请允许弹出窗口；提交后回到这里，曲库会自动刷新。';
+  function inAppAsk(p) {
+    // 不跳转 GitHub，也不弹新窗口：把请求留在本页，引导在应用内完成一次授权
+    setPending(getPending().concat([{ ts: p.ts, target: p.target }]));
+    go('set');
+    toast('需要一次授权：在下面填入 GitHub 令牌，之后提交都在应用内完成，不跳转');
+    $('#submitNote').textContent = '任务已保留在本页；填好令牌（只存这台设备）后回「发现」再点一次即可。';
+    try { $('#pat').focus(); } catch (e) {}
   }
   function remember(p) {
     var a = []; try { a = JSON.parse(get('bili_jobs', '[]')); } catch (e) {}
@@ -444,7 +464,7 @@
     }).join('');
     var pend = getPending().slice(-3).map(function (j) {
       return '<div class="run"><span class="st in_progress"></span><div class="tx"><b>💾 待存到本设备：' +
-        esc(j.target) + '</b><small>云端任务完成后自动下载到这台设备</small></div></div>';
+        esc(j.target) + '</b><small>云端完成后由本机软件自动取回，直接存进曲库</small></div></div>';
     }).join('');
     $('#runs').innerHTML = pend + html + localHtml || '<div class="empty">☁️<span>还没有云端任务，去「发现」提交一个</span></div>';
     var n = S.runs.filter(function (r) { return r.status !== 'completed'; }).length;
