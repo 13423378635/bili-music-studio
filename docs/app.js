@@ -16,7 +16,8 @@
 
   var S = { view: 'd', lib: [], cur: null, filter: 'all', lrc: [], lrcIdx: -1,
             shuffle: false, loop: false, showingVideo: false, lastCount: -1, runs: [],
-            dest: get('bili_dest', 'cloud'), known: {}, knownReady: false };
+            dest: get('bili_dest', 'cloud'), known: {}, knownReady: false,
+            preview: [], picked: new Set(), localOk: false };
   var au = $('#au'), vi = $('#vi'), cv = $('#viz'), cx = cv.getContext('2d');
 
   function toast(t) { var e = $('#toast'); e.textContent = t; e.classList.add('on');
@@ -161,7 +162,7 @@
         S.lastCount = S.lib.length;
         $('#cloudDot').className = 'dot ok';
         $('#cloudTxt').textContent = '云端在线 · ' + S.lib.length + ' 首';
-        renderLib(); renderStat(d);
+        renderLib(); renderStat(d); renderCovers();
         if (freshCount) toast('☁️ 云端曲库已更新：' + S.lib.length + ' 首');
       }).catch(function (e) {
         $('#cloudDot').className = 'dot';
@@ -355,6 +356,104 @@
     copy(location.origin + location.pathname + '?v=' + S.view + '#song=' + encodeURIComponent(S.cur.id));
     toast('已复制本曲链接');
   };
+
+  /* ------------------------------------------------ 搜索预览：列出可下载的结果 */
+  function preview() {
+    var t = ($('#target').value || '').trim();
+    if (!t) { toast('先输入歌名或粘贴 B 站链接'); return; }
+    $('#previewInfo').textContent = '正在解析…';
+    probeLocal().then(function (ok) {
+      S.localOk = ok;
+      if (!ok) {
+        $('#previewInfo').textContent = '搜索列表需要本机软件在线；电脑关机时直接用「云端下载」即可。';
+        toast('本机软件不在线，暂时列不出可下载条目');
+        return;
+      }
+      return fetch(localBase() + '/api/resolve', {
+        method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: t })
+      }).then(check).then(function (d) {
+        S.preview = (d.items || []).slice(0, 30);
+        S.picked.clear();
+        renderPreview();
+        $('#previewLocal').hidden = $('#previewCloud').hidden = !S.preview.length;
+        $('#previewInfo').textContent = S.preview.length
+          ? ('找到 ' + S.preview.length + ' 条 · 点卡片勾选，再选下载方式')
+          : '没找到内容，换个关键词试试';
+      }).catch(function (e) { $('#previewInfo').textContent = '解析失败：' + e.message; });
+    });
+  }
+  function renderPreview() {
+    $('#previewList').innerHTML = S.preview.map(function (it, i) {
+      var pic = it.cover
+        ? '<img src="' + esc(localBase() + '/api/proxycover?u=' + encodeURIComponent(it.cover)) +
+          '" onerror="this.parentNode.textContent=\'♫\'">'
+        : '♫';
+      return '<div class="pvcard' + (S.picked.has(i) ? ' picked' : '') + '" data-i="' + i + '">' +
+        '<div class="pvpic">' + pic + '</div>' +
+        '<div class="pvtx"><b>' + esc(it.title || '') + '</b><small>' +
+        esc(it.author || 'B 站') + ' · ' + esc(it.bvid || (it.page ? 'P' + it.page : '')) +
+        ' · ' + esc(it.duration_text || fmt(it.duration || 0)) + '</small></div>' +
+        '<span class="pvmk">✓</span></div>';
+    }).join('');
+    $$('#previewList .pvcard').forEach(function (el) {
+      el.onclick = function () {
+        var i = +el.dataset.i;
+        if (S.picked.has(i)) S.picked.delete(i); else S.picked.add(i);
+        el.classList.toggle('picked', S.picked.has(i));
+        var n = S.picked.size;
+        $('#previewLocal').hidden = $('#previewCloud').hidden = !n;
+        $('#previewInfo').textContent = n ? ('已选 ' + n + ' 条 · 选下面的下载方式') : '点卡片勾选要下载的内容';
+      };
+    });
+  }
+  function selectedItems() { return S.preview.filter(function (_, i) { return S.picked.has(i); }); }
+  function previewDownload(toCloud) {
+    var items = selectedItems();
+    if (!items.length) { toast('先点卡片勾选要下载的内容'); return; }
+    if (!toCloud) {
+      // 精确下载勾选的条目，不重新按关键词解析，避免选的和下的不一致
+      fetch(localBase() + '/api/download', { method: 'POST', mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: items, kinds: kinds() }) })
+        .then(check).then(function (d) {
+          toast('💾 已把 ' + (d.ids || []).length + ' 个任务交给本机软件，直接存进曲库');
+          go('task');
+        }).catch(function (e) { toast('下载失败：' + e.message); });
+      return;
+    }
+    var list = items.slice(0, 8);
+    list.forEach(function (it, idx) {
+      setTimeout(function () {
+        var p = { target: it.bvid ? ('https://www.bilibili.com/video/' + it.bvid) : it.url,
+                  kinds: kinds(), limit: 1, ts: Date.now(), v: 1 };
+        remember(p);
+        cloudSubmit(p, false);
+        $('#previewInfo').textContent = '已提交 ' + (idx + 1) + '/' + list.length + ' 条到云端';
+      }, idx * 900);
+    });
+    toast('正在逐条提交 ' + list.length + ' 条到云端');
+  }
+  $('#previewBtn').onclick = preview;
+  $('#previewLocal').onclick = function () { previewDownload(false); };
+  $('#previewCloud').onclick = function () { previewDownload(true); };
+  $('#target').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); preview(); }
+  });
+
+  /* ------------------------------------------------ 首页封面墙 */
+  function renderCovers() {
+    var items = S.lib.filter(function (x) { return x.cover; }).slice(0, 8);
+    $('#coverWall').innerHTML = items.map(function (x) {
+      return '<button class="covtile" data-i="' + S.lib.indexOf(x) + '">' +
+        '<img loading="lazy" src="' + esc(relative(x.cover)) + '" onerror="this.style.opacity=\'0\'">' +
+        '<span>' + esc(x.song || x.title || x.name || '') + '</span></button>';
+    }).join('') || '<div class="empty">☁️<span>还没有带封面的歌曲，下载后这里会自动显示</span></div>';
+    $$('#coverWall .covtile').forEach(function (b) {
+      b.onclick = function () { var it = S.lib[+b.dataset.i]; if (it) { play(it); go('play'); } };
+    });
+  }
+  $('#refreshCovers').onclick = function () { loadLib(); toast('封面墙已刷新'); };
 
   /* ------------------------------------------------ 云端任务提交 */
   function kinds() {
