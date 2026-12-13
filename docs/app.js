@@ -17,7 +17,7 @@
   var S = { view: 'd', lib: [], cur: null, filter: 'all', lrc: [], lrcIdx: -1,
             shuffle: false, loop: false, showingVideo: false, lastCount: -1, runs: [],
             dest: get('bili_dest', 'cloud'), known: {}, knownReady: false,
-            preview: [], picked: new Set(), localOk: false };
+            preview: [], picked: new Set(), localOk: false, previewOrigin: 'local' };
   var au = $('#au'), vi = $('#vi'), cv = $('#viz'), cx = cv.getContext('2d');
 
   function toast(t) { var e = $('#toast'); e.textContent = t; e.classList.add('on');
@@ -358,36 +358,86 @@
   };
 
   /* ------------------------------------------------ 搜索预览：列出可下载的结果 */
+  function showPreview(items, origin, err) {
+    S.preview = (items || []).slice(0, 30);
+    S.picked.clear();
+    S.previewOrigin = origin || 'local';
+    renderPreview();
+    $('#previewLocal').hidden = $('#previewCloud').hidden = !S.preview.length;
+    $('#previewInfo').textContent = err
+      ? ('云端解析失败：' + err)
+      : (S.preview.length
+          ? ('找到 ' + S.preview.length + ' 条 · 点卡片勾选，再选下载方式')
+          : '没找到内容，换个关键词试试');
+  }
+  function pollCloudSearch(id, target) {
+    var tries = 0, max = 90;   // 最多约 4.5 分钟（Actions 冷启动 + Pages 发布）
+    $('#previewInfo').textContent = '本机离线，已提交云端搜索 · 等待结果…';
+    var timer = setInterval(function () {
+      tries++;
+      fetch(BASE + 'cloud/search/' + encodeURIComponent(id) + '.json?t=' + Date.now(),
+            { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (d) {
+        if (!d || !d.updated) throw new Error('尚未生成');
+        clearInterval(timer);
+        showPreview(d.items, 'cloud', d.error);
+      }).catch(function () {
+        if (tries >= max) {
+          clearInterval(timer);
+          $('#previewInfo').textContent = '云端搜索超时，请稍后重试或打开本机软件再搜';
+        }
+      });
+    }, 3000);
+  }
+  function cloudSearch(t) {
+    var token = get('bili_pat', '').trim();
+    if (!token) {
+      $('#previewInfo').textContent = '本机软件不在线；云端搜索需要在「设置」填一次 GitHub 令牌（只存本机浏览器，不跳转）。';
+      toast('打开下面的「设置」填一次令牌即可离线搜索');
+      return;
+    }
+    var id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    fetch(REPO_API + '/actions/workflows/cloud-search.yml/dispatches', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+                 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: JSON.stringify({ ref: 'main', inputs: { query: t.slice(0, 200), token: id } })
+    }).then(function (r) {
+      if (r.status === 204) pollCloudSearch(id, t);
+      else return r.json().then(function (d) { throw new Error(d.message || ('HTTP ' + r.status)); });
+    }).catch(function (e) {
+      $('#previewInfo').textContent = '云端搜索提交失败：' + e.message;
+    });
+  }
   function preview() {
     var t = ($('#target').value || '').trim();
     if (!t) { toast('先输入歌名或粘贴 B 站链接'); return; }
     $('#previewInfo').textContent = '正在解析…';
     probeLocal().then(function (ok) {
       S.localOk = ok;
-      if (!ok) {
-        $('#previewInfo').textContent = '搜索列表需要本机软件在线；电脑关机时直接用「云端下载」即可。';
-        toast('本机软件不在线，暂时列不出可下载条目');
-        return;
-      }
+      if (!ok) { cloudSearch(t); return; }
       return fetch(localBase() + '/api/resolve', {
         method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: t })
       }).then(check).then(function (d) {
-        S.preview = (d.items || []).slice(0, 30);
-        S.picked.clear();
-        renderPreview();
-        $('#previewLocal').hidden = $('#previewCloud').hidden = !S.preview.length;
-        $('#previewInfo').textContent = S.preview.length
-          ? ('找到 ' + S.preview.length + ' 条 · 点卡片勾选，再选下载方式')
-          : '没找到内容，换个关键词试试';
-      }).catch(function (e) { $('#previewInfo').textContent = '解析失败：' + e.message; });
+        showPreview(d.items || [], 'local', '');
+      }).catch(function (e) {
+        $('#previewInfo').textContent = '本机解析失败：' + e.message + '，可尝试云端搜索';
+      });
     });
+  }
+  function pvCoverUrl(it) {
+    if (!it.cover) return '';
+    return S.previewOrigin === 'local'
+      ? localBase() + '/api/proxycover?u=' + encodeURIComponent(it.cover)
+      : it.cover;   // 云端结果直接引用 B 站图床（https）
   }
   function renderPreview() {
     $('#previewList').innerHTML = S.preview.map(function (it, i) {
       var pic = it.cover
-        ? '<img src="' + esc(localBase() + '/api/proxycover?u=' + encodeURIComponent(it.cover)) +
-          '" onerror="this.parentNode.textContent=\'♫\'">'
+        ? '<img src="' + esc(pvCoverUrl(it)) + '" onerror="this.parentNode.textContent=\'♫\'">'
         : '♫';
       return '<div class="pvcard' + (S.picked.has(i) ? ' picked' : '') + '" data-i="' + i + '">' +
         '<div class="pvpic">' + pic + '</div>' +
@@ -402,7 +452,8 @@
         if (S.picked.has(i)) S.picked.delete(i); else S.picked.add(i);
         el.classList.toggle('picked', S.picked.has(i));
         var n = S.picked.size;
-        $('#previewLocal').hidden = $('#previewCloud').hidden = !n;
+        $('#previewLocal').hidden = !n || !S.localOk;
+        $('#previewCloud').hidden = !n;
         $('#previewInfo').textContent = n ? ('已选 ' + n + ' 条 · 选下面的下载方式') : '点卡片勾选要下载的内容';
       };
     });
@@ -412,6 +463,7 @@
     var items = selectedItems();
     if (!items.length) { toast('先点卡片勾选要下载的内容'); return; }
     if (!toCloud) {
+      if (!S.localOk) { toast('本机软件不在线，请选「提交选中到云端」'); return; }
       // 精确下载勾选的条目，不重新按关键词解析，避免选的和下的不一致
       fetch(localBase() + '/api/download', { method: 'POST', mode: 'cors',
         headers: { 'Content-Type': 'application/json' },
