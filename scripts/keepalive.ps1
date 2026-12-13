@@ -9,8 +9,9 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root 'BiliMusicStudio.exe' }
 $log = Join-Path $root 'BiliMusic.keepalive.log'
 $grace = Join-Path $root '.keepalive-grace'
-# 单文件 EXE 首次解压约需 10-40 秒，重启后给足宽限期，避免反复杀掉正在启动的实例
-$GraceSeconds = 120
+# 单文件 EXE 首次解压约需 30-90 秒（Defender 扫描会更久），宽限期必须大于
+# 体检间隔，否则会在解压期间被反复杀掉，服务永远起不来。
+$GraceSeconds = 300
 
 function Write-Log([string]$msg) {
     $line = ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg)
@@ -40,11 +41,25 @@ if (-not (Test-Path $Exe)) {
     return 1
 }
 
-# 先清理可能残留但已卡死的同名进程，避免端口被占
+Set-Content -Path $grace -Value (Get-Date -Format 'o') -Encoding UTF8
+
+# 优先用源码服务拉起：秒起、不需要 onefile 解压，曲库固定写项目根 music/。
+# 单文件 EXE 首次解压要 30-90 秒，容易被体检误判为掉线而反复杀掉。
+$py = Join-Path $env:USERPROFILE '.workbuddy\binaries\python\versions\3.13.12\pythonw.exe'
+$script = Join-Path $root 'app.py'
+if ((Test-Path $py) -and (Test-Path $script)) {
+    Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
+        Where-Object { $_.CommandLine -like '*app.py*--lan*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Start-Process -FilePath $py -WorkingDirectory $root -WindowStyle Hidden `
+        -ArgumentList @($script, '--lan', '--no-open', '--port', "$Port")
+    Write-Log '服务无响应，已用源码服务重启（pythonw，秒起）'
+    return 0
+}
+
+# 没有本机 Python 时才回退到 EXE
 Get-Process -Name 'BiliMusicStudio' -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
-
-Set-Content -Path $grace -Value (Get-Date -Format 'o') -Encoding UTF8
 Start-Process -FilePath $Exe -WorkingDirectory $root
 Write-Log ("服务无响应，已重启 {0}" -f (Split-Path -Leaf $Exe))
 return 0
